@@ -262,7 +262,7 @@ con un numero di filtri che raddoppia a ogni blocco passando da 64 a 128 e infin
 a 256, seguiti da una testa di classificazione.
 
 Ogni blocco contiene due convoluzioni 3 per 3, ciascuna seguita da una
-normalizzazione batch e da una attivazione LeakyReLU. L'ingresso del blocco viene
+batch normalization e da una attivazione LeakyReLU. L'ingresso del blocco viene
 poi sommato all'uscita di queste due convoluzioni attraverso una connessione
 residua, quando serve adattando il numero di canali con una convoluzione 1 per 1.
 Al termine del blocco una operazione di max pooling dimezza la risoluzione e uno
@@ -324,7 +324,7 @@ conservativo si riaddestra solo la testa di classificazione, lasciando la rete
 pre-addestrata a fare da estrattore di caratteristiche fisso. All'estremo opposto
 si riaddestra tutto. In mezzo si può scongelare a partire da un livello
 qualsiasi, e più ci si sposta verso l'ingresso più parametri diventano liberi di
-adattarsi. La @tab:sblocco riporta le tre profondità considerate.
+adattarsi. La @tab:sblocco riporta le quattro profondità considerate.
 
 #figure(
   table(
@@ -338,12 +338,19 @@ adattarsi. La @tab:sblocco riporta le tre profondità considerate.
     table.hline(),
     [Solo testa],       [--],                 [526.599],    [2,5 %],
     [Ultimo blocco],    [`block14_sepconv1`], [5.268.231],  [24,6 %],
+    [Metà rete],        [`block8_sepconv1`],  [15.350.303], [71,8 %],
     [Rete intera],      [tutti],              [21.279.023], [99,5 %],
     table.hline(),
   ),
-  caption: [Le tre profondità di fine-tuning. La prima è usata solo come fase
+  caption: [Le quattro profondità di fine-tuning. La prima è usata solo come fase
     iniziale di warm-up e non come configurazione a sé.],
 ) <tab:sblocco>
+
+La metà è contata sui livelli convolutivi, cioè i 20 più vicini all'uscita sui 40
+totali. In parametri corrisponde però al 71,8 per cento, perché i livelli più
+profondi hanno molti più filtri di quelli iniziali. Per lo stesso motivo l'ultimo
+blocco contiene solo 2 livelli su 40, ma porta già la quota addestrabile al 24,6
+per cento.
 
 L'argomento a favore dello scongelamento parziale è il rapporto fra parametri e
 dati. I livelli iniziali di una rete convoluzionale apprendono caratteristiche
@@ -356,15 +363,17 @@ rischio di rovinarli invece di migliorarli.
 
 È un argomento ragionevole, ma resta un'ipotesi finché non viene verificata. Per
 questo motivo la profondità non è stata fissata a priori e sono state confrontate
-due configurazioni, lo scongelamento del solo ultimo blocco convolutivo e quello
-dell'intera rete.
+tre configurazioni, lo scongelamento del solo ultimo blocco convolutivo, quello
+della metà superiore della rete e quello dell'intera rete. Il punto intermedio
+serve a capire dove avviene il miglioramento, cioè se basti riaddestrare una parte
+della rete o se servano anche i livelli iniziali.
 
-Una seconda scelta riguarda i livelli di normalizzazione batch della rete
+Una seconda scelta riguarda i livelli di batch normalization della rete
 pre-addestrata, che sono stati mantenuti congelati in tutte le configurazioni,
 anche all'interno della porzione scongelata. Questi livelli conservano al loro
 interno delle statistiche calcolate durante l'addestramento su ImageNet e le
 usano per normalizzare gli ingressi. Lasciandoli liberi, quelle statistiche
-verrebbero ricalcolate sui nostri lotti da 32 immagini, che sono pochi e
+verrebbero ricalcolate sui nostri batch da 32 immagini, che sono piccoli e
 provengono da una distribuzione molto diversa. Il risultato sarebbe uno
 spostamento delle normalizzazioni a cui i pesi successivi non sono più adatti,
 con un peggioramento proprio delle caratteristiche che il transfer learning
@@ -374,7 +383,7 @@ dovrebbe preservare. Tenerli congelati è la precauzione standard in questi casi
 
 I due modelli terminano con la stessa identica testa di classificazione,
 composta da un global average pooling, un livello denso da 256 unità, una
-normalizzazione batch, una attivazione LeakyReLU, un dropout al 50 per cento e
+batch normalization, una attivazione LeakyReLU, un dropout al 50 per cento e
 infine il livello di uscita a 7 unità con attivazione softmax.
 
 La scelta non è casuale. Se i due modelli avessero classificatori diversi, una
@@ -386,53 +395,60 @@ che si può attribuire la differenza osservata.
 
 == Il piano sperimentale
 
-Sono stati addestrati cinque modelli, riportati nella @tab:piano.
+Sono state addestrate otto configurazioni, riportate nella @tab:piano.
 
 #figure(
   table(
     columns: 5,
-    align: (left, left, center, center, left),
+    align: (left, center, center, center, left),
     stroke: none,
     table.hline(),
     table.header(
-      [Run], [Modello], [Batch], [Warm-up], [Parte riaddestrata],
+      [Run], [Batch], [Warm-up], [Pesi], [Parte riaddestrata],
     ),
     table.hline(),
-    [`custom_cnn_bs32`],      [CNN custom], [32], [--],       [tutta, da zero],
-    [`custom_cnn_bs64`],      [CNN custom], [64], [--],       [tutta, da zero],
-    [`xception_1phase`],      [Xception],   [32], [no],       [ultimo blocco, 24,6 %],
-    [`xception_2phase`],      [Xception],   [32], [5 epoche], [ultimo blocco, 24,6 %],
-    [`xception_full`],        [Xception],   [32], [5 epoche], [rete intera, 99,5 %],
+    [`custom_cnn_bs32`],        [32], [--],       [no], [tutta, da zero],
+    [`custom_cnn_bs64`],        [64], [--],       [no], [tutta, da zero],
+    [`custom_cnn_weighted`],    [64], [--],       [sì], [tutta, da zero],
+    [`xception_1phase`],        [32], [no],       [no], [ultimo blocco, 24,6 %],
+    [`xception_2phase`],        [32], [5 epoche], [no], [ultimo blocco, 24,6 %],
+    [`xception_half`],          [32], [5 epoche], [no], [metà rete, 71,8 %],
+    [`xception_full`],          [32], [5 epoche], [no], [rete intera, 99,5 %],
+    [`xception_full_weighted`], [32], [5 epoche], [sì], [rete intera, 99,5 %],
     table.hline(),
   ),
-  caption: [Le cinque configurazioni addestrate.],
+  caption: [Le otto configurazioni addestrate. La colonna Pesi indica l'uso del
+    class weighting.],
 ) <tab:piano>
 
-Ogni coppia isola una singola variabile. Le due run della CNN custom
-differiscono solo per il batch size. La prima e la seconda run di Xception
-differiscono solo per la presenza del warm-up. La seconda e la terza differiscono
-solo per la profondità dello scongelamento, dato che condividono warm-up, batch
-size e tasso di apprendimento. In questo modo ogni confronto ha una sola causa
-possibile.
+Ogni confronto isola una singola variabile. Le run `custom_cnn_bs32` e
+`custom_cnn_bs64` differiscono solo per il batch size, `xception_1phase` e
+`xception_2phase` solo per la presenza del warm-up. Fra `xception_2phase`,
+`xception_half` e `xception_full` cambia soltanto la profondità dello
+scongelamento, dato che warm-up, batch size e learning rate restano gli stessi. Le
+due run pesate ripetono infine la configurazione migliore di ciascuna architettura
+aggiungendo il class weighting, descritto alla fine di questa sezione. In questo
+modo ogni confronto ha una sola causa possibile.
 
 == Protocollo di addestramento
 
-Tutti i modelli sono stati addestrati con l'ottimizzatore Adam e la funzione di
-perdita cross-entropy categorica, con un tetto massimo di 100 epoche.
+Tutti i modelli sono stati addestrati con l'ottimizzatore Adam e la loss
+categorical cross-entropy, con un tetto massimo di 100 epoche.
 
-La CNN custom è stata addestrata sia con lotti da 32 sia da 64, per misurare
+La CNN custom è stata addestrata sia con batch da 32 sia da 64, per misurare
 l'effetto del batch size su una rete addestrata da zero. Xception è stata
-addestrata solo con lotti da 32, che è la dimensione standard indicata per questa rete.
+addestrata sempre con batch da 32, così che fra le sue run cambi soltanto il modo
+in cui viene riaddestrata.
 
-Il tasso di apprendimento è fissato a 1e-3 per la rete addestrata da zero e a
+Il learning rate è fissato a 1e-3 per la rete addestrata da zero e a
 1e-4 per il fine-tuning. La rete che parte da pesi casuali ha bisogno di passi
 ampi, perché deve percorrere molta strada prima di arrivare a una configurazione
 sensata. Il modello pre-addestrato si trova invece già in una buona regione dello
-spazio dei parametri, e un passo dieci volte più grande rischierebbe di
-allontanarlo nelle prime iterazioni, cancellando l'informazione appresa su
-ImageNet che è proprio il motivo per cui lo si è scelto. Lo stesso valore di 1e-4
-è stato usato sia per lo scongelamento parziale sia per quello completo, così che
-fra le due configurazioni cambi soltanto il numero di livelli addestrabili.
+spazio dei parametri. Un passo dieci volte più grande rischierebbe di allontanarlo
+nelle prime iterazioni, cancellando l'informazione appresa su ImageNet che è
+proprio il motivo per cui lo si è scelto. Lo stesso valore di 1e-4 è stato usato
+per tutte le profondità di scongelamento, così che da una all'altra cambi soltanto
+il numero di livelli addestrabili.
 
 Il warm-up risponde a un problema specifico del fine-tuning. Nelle prime
 iterazioni la testa di classificazione è ancora inizializzata a caso e produce
@@ -440,21 +456,25 @@ gradienti molto grandi, che si propagano all'indietro fino ai pesi pre-addestrat
 e rischiano di guastarli prima che la testa abbia imparato qualcosa di utile. Per
 evitarlo si tiene l'intera rete pre-addestrata congelata per le prime cinque
 epoche, addestrando solo la testa, e solo dopo si scongela la porzione prevista e
-si prosegue al tasso ridotto. La run senza warm-up serve a verificare se questa
+si prosegue con il learning rate ridotto. La run senza warm-up serve a verificare se questa
 precauzione produca davvero una differenza.
 
 L'arresto dell'addestramento è affidato a un meccanismo di early stopping che
-sorveglia la perdita sull'insieme di validazione e interrompe quando questa non
+sorveglia la loss sull'insieme di validazione e interrompe quando questa non
 migliora per dieci epoche consecutive, ripristinando poi i pesi dell'epoca
 migliore. In parallelo un meccanismo di checkpoint salva su disco la versione del
-modello con la perdita di validazione più bassa. Il tetto di 100 epoche va quindi
+modello con la loss di validazione più bassa. Il tetto di 100 epoche va quindi
 inteso come limite superiore e non come durata effettiva, perché è l'early
 stopping a decidere quando fermarsi.
 
-Tutte le sorgenti di casualità, cioè l'inizializzazione dei pesi, il mescolamento
-dei dati, le trasformazioni di augmentation e la suddivisione fra addestramento e
-validazione, sono governate da un unico seme fissato a 42, in modo da rendere gli
-esperimenti ripetibili.
+Tutte le sorgenti di casualità sono governate da un seed, in modo da rendere gli
+esperimenti ripetibili. Tutte e otto le configurazioni sono state addestrate con
+seed 42. Le cinque su cui si basano i confronti principali, cioè `custom_cnn_bs64`,
+`xception_half`, `xception_full` e le due run pesate, sono state ripetute anche con
+i seed 43 e 44. Cambiando il seed cambiano l'inizializzazione
+dei pesi, il mescolamento dei dati e le trasformazioni di augmentation. La
+suddivisione fra addestramento e validazione resta invece sempre quella ottenuta
+con il seed 42, quindi tutte le run sono validate sulle stesse immagini.
 
 == Metriche
 
@@ -462,10 +482,10 @@ I risultati sono espressi con tre metriche affiancate.
 
 La prima è l'accuracy, cioè la percentuale di immagini classificate correttamente
 sul totale. È la misura più immediata da leggere e permette il confronto con i
-valori di riferimento riportati nello stato dell'arte, ma ha un difetto
-importante quando le classi non sono bilanciate, perché le classi più numerose
-incidono di più sul risultato e una classe rara può essere ignorata quasi del
-tutto senza che il numero finale ne risenta.
+valori di riferimento riportati nello stato dell'arte. Ha però un difetto
+importante quando le classi non sono bilanciate. Le più numerose incidono di più
+sul risultato, e una classe rara può essere ignorata quasi del tutto senza che il
+numero finale ne risenta.
 
 Le altre due nascono dall'F1, definita come media armonica fra precision e
 recall.
@@ -483,7 +503,7 @@ quindi non aggiunge nulla a quanto già riportato e non viene usata.
 
 La media pesata assegna a ciascuna classe un peso proporzionale al numero di
 immagini che contiene. Descrive bene il comportamento del modello su un singolo
-dataset, perché tiene conto di come quel dataset è davvero composto, ma non è
+dataset, perché tiene conto di come quel dataset è davvero composto. Non è però
 adatta al confronto fra i due, dato che i pesi cambierebbero passando da FER-2013
 a FANE e la differenza fra i due valori mescolerebbe il calo di prestazioni con
 il diverso bilanciamento. Viene quindi riportata per ciascun dataset separatamente
@@ -495,17 +515,18 @@ classe lo stesso peso indipendentemente da quante immagini contenga.
 $ "macro-F"_1 = 1/C sum_(c=1)^C F_(1,c) $
 
 Essendo la ponderazione identica sui due dataset, la differenza fra la macro-F1
-su FER-2013 e quella su FANE misura soltanto il peggioramento del modello. È per
-questo motivo che il divario di generalizzazione viene quantificato in macro-F1,
+su FER-2013 e quella su FANE risente molto meno della loro diversa composizione.
+Una certa dipendenza resta, perché la precision di una classe cambia anche con la
+sua frequenza, ma delle tre è la misura più adatta al confronto. È per questo motivo che il divario di generalizzazione viene quantificato in macro-F1,
 mentre l'accuracy resta riportata a fianco per permettere il confronto con la
 letteratura.
 
 == Sbilanciamento delle classi
 
-Una domanda naturale a questo punto è perché lo sbilanciamento sia stato
-affrontato scegliendo la metrica invece che correggendo i dati. Le tecniche più
-comuni sono il sottocampionamento delle classi più numerose e il
-sovracampionamento di quelle rare, ma nessuna delle due è sembrata adatta.
+Scegliere una metrica adatta permette di tenere conto dello sbilanciamento, non di
+correggerlo. Le tecniche più comuni per farlo agiscono sui dati e sono il
+sottocampionamento delle classi più numerose e il sovracampionamento di quelle
+rare, ma nessuna delle due è sembrata adatta.
 
 Il sottocampionamento avrebbe portato tutte le classi al livello della più rara,
 cioè disgust con 436 immagini, lasciando 3.052 immagini di addestramento contro
@@ -515,29 +536,30 @@ sovracampionamento non butta via nulla, ma si limita a ripetere le stesse 436
 immagini di disgust molte volte, quindi aggiunge occasioni di memorizzarle senza
 aggiungere varietà.
 
-Inoltre, lo sbilanciamento di
-FER-2013 non è un difetto da correggere prima di misurare, ma è parte di ciò che
-il lavoro vuole misurare. Un modello addestrato su un dataset in cui disgust vale
-l'uno e mezzo per cento eredita quella proporzione e se la porta dietro anche
-quando viene applicato a un dataset in cui la stessa classe è oltre sei volte più
-frequente. Riequilibrare i dati avrebbe nascosto proprio il fenomeno che i
-risultati mettono in evidenza.
+Resta una terza strada, il class weighting, che pesa le classi nella loss senza
+toccare i dati. Ogni classe riceve un peso inversamente proporzionale alla sua
+frequenza, quindi un errore su disgust conta oltre sedici volte uno su happy. I
+pesi agiscono solo durante l'addestramento. La loss di validazione resta senza
+pesi, così che l'early stopping segua lo stesso criterio in tutte le run.
 
-Resta una terza strada, il class weighting, che pesa le classi nella funzione di
-perdita senza toccare i dati. Non è stata adottata per la stessa ragione, perché
-attenuerebbe il prior che il modello eredita dal dataset sorgente.
-
+Il class weighting non è stato però applicato ovunque, perché lo sbilanciamento di
+FER-2013 è anche parte di ciò che il lavoro vuole misurare. In quel dataset disgust
+vale l'uno e mezzo per cento, mentre in FANE è oltre sei volte più frequente, e un
+modello potrebbe portarsi dietro la proporzione vista in addestramento. I confronti
+principali sono stati quindi condotti senza pesi, e il class weighting è stato
+provato in due run separate. In questo modo si può verificare se le difficoltà su
+una classe come disgust dipendano davvero dalla sua rarità.
 
 = Risultati
 
 == Andamento dell'addestramento
 
-Nessuna delle cinque configurazioni ha raggiunto il tetto di 100 epoche, perché
+Nessuna delle otto configurazioni ha raggiunto il tetto di 100 epoche, perché
 l'early stopping è sempre intervenuto prima. È un dettaglio importante, perché
 significa che i modelli si sono fermati per convergenza e non perché il budget
 fosse esaurito. Un addestramento troncato lascerebbe il dubbio che con più tempo
 il risultato sarebbe migliorato, dubbio che in questo caso non si pone. La
-@tab:addestramento riassume l'andamento delle cinque run.
+@tab:addestramento riassume l'andamento delle otto run.
 
 #figure(
   table(
@@ -549,14 +571,18 @@ il risultato sarebbe migliorato, dubbio che in questo caso non si pone. La
       [Run], [Epoche], [Epoca migliore], [val\_loss], [val\_accuracy], [Scarto train − val],
     ),
     table.hline(),
-    [`custom_cnn_bs32`], [27], [17], [1,2863], [0,5617], [−0,0389],
-    [`custom_cnn_bs64`], [57], [47], [1,1665], [0,6066], [−0,0060],
-    [`xception_1phase`], [31], [21], [1,3004], [0,5422], [+0,0267],
-    [`xception_2phase`], [31], [21], [1,3034], [0,5362], [+0,0335],
-    [`xception_full`],   [21], [11], [0,9553], [0,6592], [+0,0222],
+    [`custom_cnn_bs32`],        [27], [17], [1,2863], [0,5617], [−0,0389],
+    [`custom_cnn_bs64`],        [57], [47], [1,1665], [0,6066], [−0,0060],
+    [`custom_cnn_weighted`],    [73], [63], [1,2915], [0,5787], [−0,0415],
+    [`xception_1phase`],        [31], [21], [1,3004], [0,5422], [+0,0267],
+    [`xception_2phase`],        [31], [21], [1,3034], [0,5362], [+0,0335],
+    [`xception_half`],          [24], [14], [1,0818], [0,6084], [+0,0806],
+    [`xception_full`],          [21], [11], [0,9553], [0,6592], [+0,0222],
+    [`xception_full_weighted`], [26], [16], [1,0117], [0,6418], [+0,0624],
     table.hline(),
   ),
-  caption: [Riepilogo dell'addestramento delle cinque configurazioni.],
+  caption: [Riepilogo dell'addestramento delle otto configurazioni, tutte con
+    seed 42.],
 ) <tab:addestramento>
 
 #figure(
@@ -569,124 +595,214 @@ il risultato sarebbe migliorato, dubbio che in questo caso non si pone. La
   ],
 ) <fig:curve>
 
-Tutte le configurazioni di Xception partono da una accuracy di validazione
-intorno al 40 per cento già alla prima epoca, contro il 24 della rete addestrata
-da zero. Le caratteristiche apprese su ImageNet forniscono quindi un punto di
-partenza chiaramente migliore. Ciò che cambia è se quel vantaggio venga poi
-mantenuto, e la risposta dipende da quanta rete viene lasciata libera di
-adattarsi.
+Tutte le configurazioni di Xception partono da una accuracy di validazione fra il
+37 e il 40 per cento già alla prima epoca, contro il 25 circa della rete
+addestrata da zero senza pesi. Le caratteristiche apprese su ImageNet forniscono
+quindi un punto di partenza chiaramente migliore. Ciò che cambia è se quel
+vantaggio venga poi mantenuto, e la risposta dipende da quanta rete viene lasciata
+libera di adattarsi.
 
-Il segno dello scarto fra addestramento e validazione separa nettamente i due
-tipi di modello. Per tutte le configurazioni di Xception è positivo, quindi il
-modello va meglio sui dati che ha già visto. Per la CNN custom è negativo, cioè
-la validazione va leggermente meglio dell'addestramento. Non è un errore, dipende
-dal fatto che le metriche di addestramento sono calcolate sulle immagini
-trasformate dall'augmentation, che sono più difficili di quelle originali usate
-in validazione. La @fig:curve riporta le curve complete dei due modelli
-selezionati.
+Lo scarto fra addestramento e validazione, misurato all'epoca migliore, separa i
+due tipi di modello. Per tutte le configurazioni di Xception è positivo, quindi il
+modello va meglio sui dati che ha già visto. Per la CNN custom è negativo o quasi
+nullo. Non è un errore, dipende dal fatto che le metriche di addestramento sono
+calcolate con il dropout attivo e sulle immagini trasformate dall'augmentation,
+che sono più difficili di quelle originali usate in validazione. Nella run
+selezionata lo scarto oscilla intorno allo zero per tutto l'addestramento e in media
+resta sotto l'uno per cento. La @fig:curve riporta le curve complete dei due
+modelli selezionati.
 
 == Confronto fra le configurazioni
 
-La @tab:risultati riporta i risultati di tutte e cinque le run sui due test set.
+Una sola run non basta per capire se una differenza sia reale, perché il risultato
+dipende anche dai pesi iniziali, dall'ordine delle immagini e dalle trasformazioni
+casuali. Le cinque configurazioni principali sono state quindi addestrate tre
+volte con seed diversi, mantenendo sempre la stessa suddivisione fra addestramento
+e validazione. La @tab:risultati ne riporta media e deviazione standard. Le altre
+tre configurazioni sono state addestrate una volta sola e vanno lette con più
+cautela.
+
+#figure(
+  {
+    set text(size: 8pt)
+    table(
+      columns: 7,
+      align: (left, right, right, right, right, right, right),
+      stroke: none,
+      inset: (x: 3.5pt, y: 5pt),
+      table.hline(),
+      table.header(
+        [Run],
+        [Acc. FER (%)], [Macro-F1], [F1 pes.],
+        [Acc. FANE (%)], [Macro-F1], [F1 pes.],
+      ),
+      table.hline(),
+      [`custom_cnn_bs64`],        [61,13 ± 1,04], [0,528 ± 0,026], [0,602 ± 0,017], [36,69 ± 1,91], [0,318 ± 0,024], [0,316 ± 0,029],
+      [`custom_cnn_weighted`],    [57,19 ± 1,54], [0,505 ± 0,031], [0,549 ± 0,028], [33,29 ± 1,75], [0,286 ± 0,026], [0,275 ± 0,033],
+      [`xception_half`],          [61,74 ± 0,81], [0,574 ± 0,021], [0,608 ± 0,013], [32,46 ± 1,76], [0,274 ± 0,025], [0,276 ± 0,023],
+      [`xception_full`],          [66,05 ± 0,17], [0,620 ± 0,016], [0,657 ± 0,005], [37,87 ± 0,35], [0,343 ± 0,010], [0,343 ± 0,011],
+      [`xception_full_weighted`], [65,29 ± 0,51], [0,641 ± 0,006], [0,655 ± 0,005], [39,08 ± 1,23], [0,360 ± 0,011], [0,360 ± 0,010],
+      table.hline(stroke: 0.5pt),
+      [`custom_cnn_bs32`],        [55,91], [0,448], [0,537], [34,83], [0,293], [0,290],
+      [`xception_1phase`],        [53,39], [0,482], [0,519], [28,55], [0,249], [0,247],
+      [`xception_2phase`],        [52,80], [0,470], [0,524], [29,51], [0,249], [0,256],
+      table.hline(),
+    )
+  },
+  kind: table,
+  caption: [Risultati delle otto configurazioni sui due dataset. Le prime cinque
+    righe riportano media e deviazione standard su tre seed, le ultime tre una
+    sola run.],
+) <tab:risultati>
+
+Nel seguito le differenze fra due configurazioni ripetute sono accompagnate da un
+intervallo di confidenza al 95 per cento calcolato sui tre seed. Se l'intervallo
+include lo zero non si può escludere che la differenza dipenda dal caso.
+
+Il primo confronto riguarda il warm-up, e la risposta è che sembra non servire. Le
+due run `xception_1phase` e `xception_2phase` differiscono soltanto per la presenza
+della fase iniziale a base congelata, e finiscono praticamente sovrapposte. Entrambe
+si fermano alla stessa epoca con la stessa epoca migliore, la val\_loss differisce
+di tre millesimi e la macro-F1 su FER-2013 di poco più di un punto, a favore della
+versione senza warm-up. È una differenza dello stesso ordine di quella che si
+osserva cambiando soltanto il seed.
+
+Il secondo confronto riguarda il batch size sulla CNN custom.
+
+#figure(
+  image("img/batch_size_comparison.png", width: 80%),
+  caption: [
+    Macro-F1 della CNN custom addestrata con batch da 32 e da 64, sui due
+    dataset, a parità di seed.
+  ],
+) <fig:batch>
+
+Il confronto è nella @fig:batch. A parità di seed, con batch da 64 la rete ottiene
+61,12 per cento di accuracy su FER-2013 contro 55,91, cioè 5,21 punti in più, e la
+macro-F1 sale da 0,448 a 0,520. La run a batch 32 resta sotto anche alla peggiore
+delle tre run a batch 64, che si ferma al 60,10 per cento. Su FANE la differenza
+sparisce, con 34,62 contro 34,83 per cento. Il batch size più grande aiuta quindi
+in dominio senza cambiare nulla fuori dominio.
+
+Va notato che la run a batch 32 si è fermata dopo 27 epoche contro le 57
+dell'altra, ma il confronto in epoche è ingannevole. Con batch più piccoli ogni
+epoca contiene il doppio degli aggiornamenti dei pesi, quindi le due run hanno
+ricevuto una quantità di addestramento più simile di quanto i numeri suggeriscano.
+
+Sulla base della sola val\_loss sono state selezionate `custom_cnn_bs64` e
+`xception_full` come rappresentanti delle due architetture, e la scelta resta la
+stessa con tutti e tre i seed. Le figure che seguono mostrano le run con seed 42,
+mentre i valori nel testo e nelle tabelle sono medie sui tre seed, salvo dove
+indicato.
+
+== Profondità dello scongelamento
+
+La profondità dello scongelamento è la scelta che pesa di più sul risultato. Sono
+stati confrontati tre punti, cioè il solo ultimo blocco, la metà superiore della
+rete e la rete intera, riassunti nella @tab:profondita.
 
 #figure(
   table(
-    columns: 7,
-    align: (left, right, right, right, right, right, right),
+    columns: 6,
+    align: (left, right, right, right, right, right),
     stroke: none,
     table.hline(),
     table.header(
-      [Run],
-      [Acc. FER], [Macro-F1], [F1 pes.],
-      [Acc. FANE], [Macro-F1], [F1 pes.],
+      [Parte scongelata], [Livelli conv.], [Parametri], [Macro-F1 FER], [Macro-F1 FANE], [Perdita],
     ),
     table.hline(),
-    [`custom_cnn_bs32`], [55,91 %], [0,4481], [0,5372], [34,83 %], [0,2926], [0,2905],
-    [`custom_cnn_bs64`], [61,12 %], [0,5203], [0,5930], [34,62 %], [0,2941], [0,2883],
-    [`xception_1phase`], [53,39 %], [0,4824], [0,5191], [28,55 %], [0,2493], [0,2470],
-    [`xception_2phase`], [52,80 %], [0,4697], [0,5239], [29,51 %], [0,2488], [0,2561],
-    [`xception_full`],   [65,85 %], [0,6210], [0,6556], [37,62 %], [0,3393], [0,3355],
+    [Ultimo blocco], [2 su 40],  [24,6 %], [0,470], [0,249], [47,0 %],
+    [Metà rete],     [20 su 40], [71,8 %], [0,574], [0,274], [52,3 %],
+    [Rete intera],   [40 su 40], [99,5 %], [0,620], [0,343], [44,7 %],
     table.hline(),
   ),
-  caption: [Risultati delle cinque configurazioni sui due dataset.],
-) <tab:risultati>
-
-Il primo confronto riguarda il warm-up, e la risposta è che sembra non servire. Le due run
-`xception_1phase` e `xception_2phase` differiscono soltanto per la presenza della
-fase iniziale a base congelata, e finiscono praticamente sovrapposte. Entrambe si
-fermano alla stessa epoca con la stessa epoca migliore, la val\_loss differisce di
-tre millesimi e la macro-F1 su FER-2013 di poco più di un punto, a favore della
-versione senza warm-up. La precauzione contro i gradienti della testa casuale non
-produce alcun effetto misurabile in questo contesto.
-
-Il secondo confronto riguarda la profondità dello scongelamento, ed è il
-risultato più netto del lavoro.
+  caption: [Effetto della profondità di scongelamento su Xception. L'ultima
+    colonna indica la quota di macro-F1 persa passando da FER-2013 a FANE. La
+    prima riga deriva da una sola run, le altre dalla media su tre seed.],
+) <tab:profondita>
 
 #figure(
   image("img/finetune_strategy.png", width: 90%),
   caption: [
-    Macro-F1 delle tre strategie di fine-tuning sui due dataset, a parità di
-    batch size. Sotto ogni gruppo è indicata la quota di parametri addestrabili.
+    Macro-F1 delle strategie di fine-tuning sui due dataset, a parità di batch
+    size e di seed. Sotto ogni gruppo è indicata la quota di parametri
+    addestrabili.
   ],
 ) <fig:strategie>
 
 #figure(
   image("img/xception_strategy_curves.png", width: 100%),
   caption: [
-    Curve di validazione delle tre strategie. Lo scongelamento completo raggiunge
-    una loss molto più bassa e in molte meno epoche.
+    Curve di validazione delle strategie di fine-tuning. Più livelli vengono
+    scongelati, più la loss scende e prima viene raggiunto il minimo.
   ],
 ) <fig:curve-strategie>
 
-La @fig:strategie e la @fig:curve-strategie mostrano l'effetto della scelta.
-Passando dal 24,6 al 99,5 per cento di parametri addestrabili l'accuracy su
-FER-2013 sale dal 52,80 al 65,85 per cento e la macro-F1 da 0,4697 a 0,6210. Il
-guadagno si ripete su FANE, dove l'accuracy passa dal 29,51 al 37,62 per cento.
-La val\_loss scende da 1,3034 a 0,9553, quindi il vantaggio è visibile già in
-validazione e non è un effetto emerso solo in fase di test.
+La @fig:strategie e la @fig:curve-strategie mostrano che scongelare di più conviene
+sempre, ma il miglioramento non arriva nello stesso punto sui due dataset. Su
+FER-2013 circa due terzi del guadagno in macro-F1 si ottengono già con metà della
+rete, e scongelare il resto aggiunge meno. Su FANE accade il contrario. La prima
+metà porta poco più di un quarto del guadagno, e il resto arriva soltanto quando
+vengono riaddestrati anche i livelli iniziali.
+
+Il passaggio da metà rete alla rete intera vale 4,31 punti di accuracy su FER-2013
+(±1,90) e 5,41 su FANE (±4,16), e la rete intera è migliore con tutti e tre i seed.
+La rete scongelata a metà è anche quella che perde la quota maggiore di macro-F1
+nel cambio di dataset. La differenza rispetto alla rete intera si ripete con ogni
+seed, anche se il suo intervallo arriva a toccare lo zero (7,6 punti, ±7,9).
 
 Il risultato smentisce l'argomento presentato nella metodologia. Riaddestrare
 l'intera rete su 25.839 immagini non ha rovinato i pesi appresi su ImageNet, li ha
-resi molto più utili. Il fine-tuning parziale, quello che l'argomento sul rapporto
-fra parametri e dati avrebbe dovuto favorire, è invece la configurazione peggiore
-delle tre e resta sotto perfino alla rete addestrata da zero.
+resi molto più utili. Lo scongelamento del solo ultimo blocco, quello che
+l'argomento sul rapporto fra parametri e dati avrebbe dovuto favorire, resta sotto
+perfino alla rete addestrata da zero. Con metà della rete Xception raggiunge la CNN
+custom su FER-2013, 61,74 per cento contro 61,13, ma su FANE le resta sotto di
+oltre quattro punti.
 
-Il terzo confronto riguarda il batch size sulla CNN custom.
+== Effetto del class weighting
+
+Il class weighting è stato applicato alla configurazione migliore di ciascuna
+architettura, così che ogni run pesata si possa confrontare con la stessa rete
+addestrata senza pesi. La @fig:pesi riporta il confronto classe per classe.
 
 #figure(
-  image("img/batch_size_comparison.png", width: 80%),
+  image("img/class_weight_effect.png", width: 100%),
   caption: [
-    Macro-F1 della CNN custom addestrata con lotti da 32 e da 64, sui due
-    dataset.
+    F1 per classe con e senza class weighting, per i due modelli e i due dataset,
+    a parità di seed.
   ],
-) <fig:batch>
+) <fig:pesi>
 
-Il confronto è nella @fig:batch. Con lotti da 64 la rete ottiene 61,12 per cento
-di accuracy su FER-2013 contro
-55,91, cioè 5,21 punti in più, e la macro-F1 sale da 0,4481 a 0,5203. Su FANE la
-differenza sparisce, con 34,62 contro 34,83 per cento. Il batch size più grande
-aiuta quindi in dominio senza cambiare nulla fuori dominio.
+Sulle metriche complessive l'effetto è debole. Per Xception la macro-F1 sale da
+0,620 a 0,641 su FER-2013 e da 0,343 a 0,360 su FANE, ma in entrambi i casi
+l'intervallo include lo zero (2,05 punti, ±3,48, e 1,64 punti, ±2,46). Per la CNN
+custom i pesi sono invece uno svantaggio, perché l'accuracy su FER-2013 scende di
+3,94 punti (±3,16) senza che la macro-F1 migliori. La rete più piccola guadagna su
+disgust ma perde altrove, soprattutto su fear, il cui recall scende da 0,304 a
+0,110.
 
-Va notato che la run a batch 32 si è fermata dopo 27 epoche contro le 57 dell'altra,
-ma il confronto in epoche è ingannevole. Con lotti più piccoli ogni epoca contiene
-il doppio degli aggiornamenti dei pesi, quindi le due run hanno ricevuto una
-quantità di addestramento più simile di quanto i numeri suggeriscano.
+L'effetto su disgust è invece molto chiaro e si ripete con tutti i seed. Su FER-2013
+il recall passa da 0,099 a 0,330 per la CNN custom e da 0,399 a 0,646 per Xception.
+Su FANE però quasi nulla cambia, perché la prima passa da 0,019 a 0,059 e la seconda
+resta ferma, da 0,073 a 0,074.
 
-Sulla base della sola val\_loss sono state selezionate `custom_cnn_bs64` e
-`xception_full` come rappresentanti delle due architetture. Tutte le analisi che
-seguono si riferiscono a queste due.
+Questo risultato aiuta a capire da dove nasce il problema. Se i modelli ignorassero
+disgust in FANE soltanto perché la considerano una classe rara, correggere i pesi
+avrebbe dovuto aiutare anche lì. Aiuta invece solo sul dataset di addestramento,
+quindi la rarità della classe non basta a spiegare il crollo.
 
 == Prestazioni in dominio
 
-Xception con fine-tuning completo raggiunge il 65,85 per cento di accuracy su
+Xception con fine-tuning completo raggiunge il 66,05 per cento di accuracy su
 FER-2013, un valore che va letto insieme ai riferimenti dello stato dell'arte. Si
-colloca sostanzialmente sulla prestazione stimata degli annotatori umani e circa
-cinque punti sotto i modelli migliori pubblicati in letteratura, un buon risultato.
+colloca sostanzialmente sulla prestazione stimata degli annotatori umani e pochi
+punti sotto i modelli migliori pubblicati in letteratura, un buon risultato.
 
-La CNN custom si ferma al 61,12 per cento. La differenza vale 4,74 punti
-percentuali con un intervallo di confidenza al 95 per cento di ±1,57, quindi al di
-fuori di ciò che si potrebbe attribuire al caso. Il transfer learning risulta il
-modello più accurato dei due, ma soltanto nella sua forma completa.
+La CNN custom si ferma al 61,13 per cento. La differenza vale 4,92 punti
+percentuali con un intervallo di ±2,49, quindi al di fuori di ciò che si potrebbe
+attribuire al caso. Il transfer learning risulta il modello più accurato dei due,
+ma soltanto nella sua forma completa. È anche il più stabile, perché la sua accuracy
+varia di 0,17 punti da un seed all'altro contro i 1,04 della CNN custom.
 
 #figure(
   grid(
@@ -704,16 +820,17 @@ modello più accurato dei due, ma soltanto nella sua forma completa.
 Le matrici della @fig:confusione-fer hanno una diagonale ben visibile in entrambi
 i casi. Le classi happy e surprise sono quelle riconosciute meglio. La differenza
 più interessante riguarda disgust, la classe più rara, dove la CNN custom si ferma
-a un recall di 0,099 mentre Xception arriva a 0,414. Il modello pre-addestrato
-riesce quindi a imparare una classe che nel training set vale l'uno e mezzo per
-cento, cosa che la rete addestrata da zero non fa.
+a un recall medio di 0,099 mentre Xception arriva a 0,399. Il modello pre-addestrato
+riesce quindi a imparare in parte una classe che nel training set vale l'uno e mezzo
+per cento, cosa che la rete addestrata da zero non fa.
 
 == Prestazioni fuori dominio
 
 Gli stessi due modelli sono stati poi valutati su FANE, senza alcun riadattamento.
-Xception scende al 37,62 per cento di accuracy e la CNN custom al 34,62. La
-differenza vale 3,00 punti con un intervallo di ±1,11, quindi il vantaggio di
-Xception si conserva anche fuori dominio, seppure ridotto.
+Xception scende al 37,87 per cento di accuracy e la CNN custom al 36,69. La
+differenza vale 1,18 punti con un intervallo di ±4,55, quindi il vantaggio visto in
+dominio non è dimostrato fuori dominio. Con uno dei tre seed è anzi la CNN custom a
+fare meglio, con 38,38 per cento contro 37,73.
 
 #figure(
   grid(
@@ -728,32 +845,31 @@ Xception si conserva anche fuori dominio, seppure ridotto.
   ],
 ) <fig:confusione-fane>
 
-Le matrici della @fig:confusione-fane sono la parte più istruttiva dell'intera
-sezione, perché mostrano che il peggioramento non è una degradazione uniforme ma
-ha una struttura molto precisa.
+Le matrici della @fig:confusione-fane mostrano che il peggioramento non è una
+degradazione uniforme ma ha una struttura molto precisa. I valori che seguono si
+riferiscono alle due run rappresentate.
 
 La colonna corrispondente a disgust è quasi vuota in entrambe le matrici. Il recall
 vale 0,021 per la CNN custom e 0,078 per Xception, quindi su 1.378 immagini di
-disgust presenti in FANE la prima ne riconosce meno di trenta. Il dato
-interessante è che la precision resta alta, pari a 0,592 e 0,507, quindi quando un
-modello si decide a rispondere disgust ha spesso ragione. Semplicemente non lo fa
-quasi mai, perché ha imparato da FER-2013 che si tratta di una classe rarissima e
-si porta dietro quella convinzione anche dove non vale più. Vale la pena notare
-che questo accade anche a Xception, che in dominio quella classe l'aveva imparata
-bene.
+disgust presenti in FANE la prima ne riconosce meno di trenta. La precision resta
+però alta, pari a 0,592 e 0,507, quindi quando un modello si decide a rispondere
+disgust ha spesso ragione. Semplicemente non lo fa quasi mai, e le immagini di questa
+classe finiscono soprattutto in angry, il 31 per cento per la CNN custom e il 25 per
+Xception. Questo accade anche al modello che in dominio la classe l'aveva in parte
+imparata.
 
 All'estremo opposto le predizioni si concentrano su happy e neutral. La CNN custom
 raggiunge su FANE un recall di 0,872 per happy e di 0,784 per neutral, valori che a
 prima vista sembrerebbero ottimi, ma la precision corrispondente crolla a 0,445 e
 0,274. I modelli stanno cioè rispondendo happy o neutral molto più spesso di
 quanto dovrebbero, assegnando a queste due classi anche immagini che appartengono
-ad altre. Il caso più evidente riguarda surprise, di cui il 38 per cento delle
-immagini viene classificato come happy, probabilmente perché una bocca aperta
-risulta ambigua una volta che cambiano illuminazione, inquadratura e risoluzione.
-Anche sad si comporta male, con il 54 per cento delle immagini assegnato a neutral
-contro un recall proprio di appena 0,17.
+ad altre. Il caso più evidente riguarda surprise, che viene classificata come happy
+nel 38 per cento dei casi dalla CNN custom e nel 36 da Xception, probabilmente
+perché una bocca aperta risulta ambigua una volta che cambiano illuminazione,
+inquadratura e risoluzione. Anche sad si comporta male, e viene assegnata a neutral
+nel 54 per cento dei casi dalla prima e nel 41 dalla seconda.
 
-Il comportamento è sostanzialmente identico nei due modelli, il che è già un primo
+I due modelli commettono quindi gli stessi tipi di errore, il che è già un primo
 indizio del fatto che il problema non dipenda dall'architettura scelta.
 
 == Divario di generalizzazione
@@ -768,25 +884,26 @@ centrale del lavoro, riassunto nella @tab:divario.
     stroke: none,
     table.hline(),
     table.header(
-      [Modello], [Accuracy FER], [Accuracy FANE], [Divario], [IC 95 %],
+      [Modello], [Accuracy FER], [Accuracy FANE], [Divario], [Perdita macro-F1],
     ),
     table.hline(),
-    [CNN custom], [61,12 %], [34,62 %], [26,50 pp], [± 1,37],
-    [Xception],   [65,85 %], [37,62 %], [28,23 pp], [± 1,35],
+    [CNN custom], [61,13 %], [36,69 %], [24,44 ± 1,83 pp], [39,7 ± 3,3 %],
+    [Xception],   [66,05 %], [37,87 %], [28,18 ± 0,29 pp], [44,7 ± 0,6 %],
     table.hline(),
-    [*Differenza*], [], [], [*1,74 pp*], [*± 1,93*],
+    [*Differenza*], [], [], [*3,74 pp*], [*4,9 pp*],
+    [*IC 95 %*],    [], [], [*± 4,39*],  [*± 7,9*],
     table.hline(),
   ),
-  caption: [Divario di generalizzazione in accuracy. La differenza fra i due
-    divari non è statisticamente significativa.],
+  caption: [Divario di generalizzazione, con media e deviazione standard su tre
+    seed. L'ultima colonna indica la quota di macro-F1 persa passando da FER-2013
+    a FANE. Nessuna delle due differenze è statisticamente significativa.],
 ) <tab:divario>
 
-Entrambi i modelli perdono più di venticinque punti percentuali di accuracy nel
-passaggio da FER-2013 a FANE. La CNN custom scende di 26,50 punti e Xception di
-28,23, e la differenza fra i due valori vale 1,74 punti con un intervallo di
-confidenza di ±1,93. Poiché l'intervallo include lo zero, la differenza non è
-statisticamente significativa e non si può affermare che uno dei due modelli
-generalizzi meglio dell'altro.
+Entrambi i modelli perdono molto nel passaggio da FER-2013 a FANE. La CNN custom
+scende di 24,44 punti percentuali di accuracy e Xception di 28,18, e la differenza
+fra i due valori vale 3,74 punti con un intervallo di confidenza di ±4,39. Poiché
+l'intervallo include lo zero, la differenza non è statisticamente significativa e
+non si può affermare che uno dei due modelli generalizzi meglio dell'altro.
 
 #figure(
   image("img/generalization_gap_slope.png", width: 80%),
@@ -795,20 +912,22 @@ generalizzi meglio dell'altro.
   ],
 ) <fig:pendenza>
 
-Lo stesso confronto in macro-F1, riportato nella @fig:pendenza, racconta la stessa
-cosa. La CNN custom perde 22,62
-punti, pari al 43,5 per cento del valore di partenza, e Xception ne perde 28,17,
-pari al 45,4 per cento. In termini relativi le due perdite sono quindi molto
-vicine, e Xception paga in valore assoluto una caduta maggiore soltanto perché
-parte da più in alto.
+Lo stesso confronto in macro-F1 è riportato nella @fig:pendenza. La CNN custom perde
+in media 20,97 punti e Xception 27,71, e in questo caso la differenza è
+significativa (6,74 punti, ±4,16). Xception però parte da più in alto, quindi è
+normale che in valore assoluto abbia più da perdere. In proporzione al valore di
+partenza la CNN custom lascia il 39,7 per cento e Xception il 44,7, e la differenza
+torna a non essere distinguibile dal caso. Nemmeno il class weighting cambia il
+quadro, dato che la versione pesata di Xception perde il 43,9 per cento.
 
-Il pre-addestramento su ImageNet ha quindi migliorato le prestazioni in valore
-assoluto su entrambi i dataset, ma non ha ridotto la frazione che si perde
-attraversando il cambio di dominio.
+Il pre-addestramento su ImageNet ha quindi migliorato le prestazioni in dominio, ma
+con nessuna di queste misure ha ridotto ciò che si perde attraversando il cambio di
+dominio.
 
 == Analisi per classe
 
-L'ultimo livello di dettaglio riguarda il comportamento sulle singole classi.
+L'ultimo livello di dettaglio riguarda il comportamento sulle singole classi,
+riportato nella @tab:f1-classi.
 
 #figure(
   table(
@@ -820,44 +939,48 @@ L'ultimo livello di dettaglio riguarda il comportamento sulle singole classi.
       [Classe], [CNN / FER], [CNN / FANE], [Xcep / FER], [Xcep / FANE],
     ),
     table.hline(),
-    [angry],    [0,528], [0,321], [0,564], [0,320],
-    [disgust],  [0,169], [0,041], [0,500], [0,135],
-    [fear],     [0,295], [0,148], [0,473], [0,221],
-    [happy],    [0,847], [0,590], [0,863], [0,602],
-    [neutral],  [0,584], [0,407], [0,635], [0,425],
-    [sad],      [0,465], [0,218], [0,533], [0,286],
-    [surprise], [0,753], [0,336], [0,779], [0,386],
+    [angry],    [0,529], [0,339], [0,572], [0,327],
+    [disgust],  [0,168], [0,037], [0,482], [0,125],
+    [fear],     [0,345], [0,199], [0,480], [0,264],
+    [happy],    [0,846], [0,599], [0,861], [0,597],
+    [neutral],  [0,592], [0,436], [0,635], [0,442],
+    [sad],      [0,478], [0,260], [0,535], [0,296],
+    [surprise], [0,737], [0,358], [0,778], [0,352],
     table.hline(),
   ),
-  caption: [F1 per classe nelle quattro combinazioni di modello e dataset.],
+  caption: [F1 per classe nelle quattro combinazioni di modello e dataset, media
+    su tre seed.],
 ) <tab:f1-classi>
 
 La cosa più evidente è che i due modelli ordinano le classi quasi allo stesso
 modo. In tutte e quattro le colonne happy è la classe con l'F1 più alta, e le due
 più basse sono sempre disgust e fear, in un ordine o nell'altro. Cambia invece il
-secondo posto, occupato da surprise in dominio e da neutral su FANE, perché
-surprise è fra le classi che perdono di più. La
-correlazione fra i recall per classe dei due modelli su FANE vale 0,989, quindi i
-due sbagliano sostanzialmente sulle stesse immagini.
+secondo posto, occupato da surprise in dominio e da neutral su FANE.
+
+Le difficoltà coincidono anche sulle singole immagini. Nelle run con seed 42, quando
+la CNN custom sbaglia un'immagine di FANE sbaglia anche Xception nell'85 per cento
+dei casi, mentre il suo tasso di errore complessivo è del 62 per cento. Molte
+immagini di FANE risultano quindi difficili per entrambi, indipendentemente da come
+sono stati costruiti.
 
 Il calo verso FANE non colpisce però tutte le classi nella stessa misura. Happy e
-neutral perdono circa il trenta per cento del proprio valore, surprise e fear
-poco più della metà, mentre disgust ne perde tre quarti. Le classi già deboli in
-dominio sono quindi anche quelle che crollano di più fuori dominio, e il risultato
-è un modello che su FANE si riduce di fatto a distinguere fra poche categorie
-frequenti.
+neutral perdono circa il trenta per cento del proprio valore, fear e sad poco meno
+della metà, surprise poco più della metà e disgust circa tre quarti. Andare bene in
+dominio non protegge una classe, perché surprise è la seconda migliore su FER-2013
+ed è fra quelle che perdono di più.
 
-Un dettaglio merita attenzione. Su FER-2013 il fine-tuning completo tripla l'F1
-su disgust rispetto alla rete addestrata da zero, passando da 0,169 a 0,500,
-quindi risolve in buona parte il problema della classe rara. Su FANE però quel
-vantaggio si riduce a 0,135 contro 0,041, e la classe resta di fatto inutilizzabile
-per entrambi. Imparare meglio una classe rara nel dominio di origine non basta a
-trasferirla altrove.
+Un dettaglio merita attenzione. Su FER-2013 il fine-tuning completo quasi triplica
+l'F1 su disgust rispetto alla rete addestrata da zero, passando da 0,168 a 0,482. Su
+FANE però i valori scendono a 0,037 e 0,125, e la classe resta di fatto
+inutilizzabile per entrambi. È la stessa cosa osservata con il class weighting.
+Imparare meglio una classe rara nel dominio di origine non basta a trasferirla
+altrove.
 
 == Costo computazionale
 
-L'addestramento complessivo delle cinque configurazioni ha richiesto circa un'ora
-e mezza di GPU, con il dettaglio nella @tab:tempi.
+L'addestramento delle otto configurazioni ha richiesto circa due ore e quaranta di
+GPU, con il dettaglio nella @tab:tempi. Le ripetizioni con gli altri due seed ne
+hanno aggiunte circa tre e venti, per un totale di sei ore.
 
 #figure(
   table(
@@ -869,23 +992,27 @@ e mezza di GPU, con il dettaglio nella @tab:tempi.
       [Run], [Epoche], [Tempo totale], [Secondi per epoca],
     ),
     table.hline(),
-    [`custom_cnn_bs32`], [27], [8 m 53 s],  [20],
-    [`custom_cnn_bs64`], [57], [16 m 18 s], [17],
-    [`xception_1phase`], [31], [22 m 41 s], [44],
-    [`xception_2phase`], [31], [21 m 48 s], [42],
-    [`xception_full`],   [21], [21 m 41 s], [62],
+    [`custom_cnn_bs32`],        [27], [8 m 53 s],  [20],
+    [`custom_cnn_bs64`],        [57], [16 m 18 s], [17],
+    [`custom_cnn_weighted`],    [73], [20 m 29 s], [17],
+    [`xception_1phase`],        [31], [22 m 41 s], [44],
+    [`xception_2phase`],        [31], [21 m 48 s], [42],
+    [`xception_half`],          [24], [20 m 37 s], [52],
+    [`xception_full`],          [21], [21 m 41 s], [62],
+    [`xception_full_weighted`], [26], [28 m 55 s], [67],
     table.hline(),
   ),
-  caption: [Tempi di addestramento misurati su GPU.],
+  caption: [Tempi di addestramento misurati su GPU, run con seed 42.],
 ) <tab:tempi>
 
-Il costo per epoca cresce da circa venti secondi per la CNN custom a sessantadue
-per il fine-tuning completo, cioè poco più del triplo, il che è coerente con la
-differenza di dimensione fra i due modelli. Il tempo totale però non segue la
-stessa proporzione, perché lo scongelamento completo converge in molte meno epoche
-e si ferma dopo ventuno. Il modello più costoso per epoca finisce quindi per
-richiedere all'incirca lo stesso tempo complessivo delle altre due configurazioni
-di Xception, pur ottenendo risultati molto migliori.
+Tutte le run hanno usato lo stesso modello di GPU, una Tesla T4, ma su due
+piattaforme diverse, quindi i tempi vanno presi come indicativi. Il costo per epoca
+cresce da circa venti secondi per la CNN custom a sessantadue per il fine-tuning
+completo, cioè poco più del triplo, e aumenta con il numero di livelli scongelati.
+Il tempo totale però non segue la stessa proporzione, perché più livelli si
+scongelano meno epoche servono per convergere. Il fine-tuning completo finisce
+quindi per richiedere all'incirca lo stesso tempo di quello parziale, pur ottenendo
+risultati molto migliori.
 
 
 = Discussione
