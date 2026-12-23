@@ -11,6 +11,7 @@ robustezza al cambio di dominio resta meno documentata. Questo lavoro confronta 
 ",
   date: "4 Settembre, 2026",
 )
+#set text(lang: "it")
 #set cite(style: "chicago-author-date")
 #show link: underline
 
