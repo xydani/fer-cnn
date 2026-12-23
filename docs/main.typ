@@ -7,7 +7,7 @@
   ),
   abstract: "Il riconoscimento automatico delle espressioni facciali (FER) raggiunge accuracy
 elevate quando training e valutazione provengono dallo stesso dataset, mentre la
-robustezza al cambio di dominio resta meno documentata. Questo lavoro confronta due approcci sulle 7 classi emotive standard, una rete convoluzionale residuale addestrata da zero e una Xception pre-addestrata su ImageNet adattata tramite fine-tuning. Per Xception sono state provate tre strategie, che si differenziano per la presenza di una fase di warm-up e per quanta parte della rete viene riaddestrata, il 24,6% dei parametri oppure il 99,5%. Tutti i modelli sono addestrati solo su FER-2013 e valutati sia sul relativo test set sia, senza alcun riadattamento, su FANE. La selezione avviene su uno split di validation ricavato dal training set, così che entrambi i test set restino inutilizzati fino alla valutazione finale. Poiché nei due dataset le classi sono rappresentate in proporzioni molto diverse, i risultati sono riportati in accuracy, macro-F1 e weighted F1. Il fine-tuning completo è il modello migliore su entrambi i dataset e supera la rete addestrata da zero di 4,74 punti percentuali di accuracy su FER-2013 (IC 95% ±1,57) e di 3,00 punti su FANE (±1,11). Il fine-tuning parziale resta invece sotto la rete custom, quindi il vantaggio dei pesi pre-addestrati emerge solo quando gran parte della rete è libera di adattarsi. La fase di warm-up non produce differenze apprezzabili. Il divario di generalizzazione però non cambia. La differenza fra i due gap di accuracy è di 1,74 punti (±1,93), statisticamente indistinguibile da zero, e la macro-F1 cala del 43,5% per la rete custom contro il 45,4% di Xception. Il pre-addestramento su ImageNet migliora quindi le prestazioni assolute ma non la robustezza al cambio di dominio, che dipende dalle differenze fra i due dataset più che dall'architettura.
+robustezza al cambio di dominio resta meno documentata. Questo lavoro confronta due approcci sulle 7 classi emotive standard, una rete convoluzionale residuale addestrata da zero e una Xception pre-addestrata su ImageNet adattata tramite fine-tuning. Per Xception sono state provate tre profondità di scongelamento, cioè il solo ultimo blocco, metà dei livelli convolutivi e la rete intera. Per entrambi i modelli è stato inoltre valutato l'effetto del class weighting. L'addestramento avviene solo su FER-2013 e la valutazione sia sul relativo test set sia, senza alcun riadattamento, su FANE. La selezione si basa su uno split di validation ricavato dal training set, così che entrambi i test set restino inutilizzati fino alla valutazione finale. Le configurazioni principali sono state ripetute con tre seed, e i risultati sono riportati in accuracy, macro-F1 e weighted F1 perché nei due dataset le classi hanno proporzioni molto diverse. Il fine-tuning completo raggiunge l'accuracy più alta su FER-2013, il 66,05%, e supera la rete addestrata da zero di 4,92 punti percentuali (IC 95% ±2,49). Su FANE il vantaggio scende a 1,18 punti (±4,55) e non è statisticamente significativo. Riaddestrare metà della rete porta circa due terzi del guadagno in macro-F1 su FER-2013, ma poco più di un quarto su FANE. Il class weighting migliora molto il riconoscimento di disgust, la classe più rara, ma quasi soltanto sul dataset di origine. Nel passaggio a FANE la rete custom perde il 39,7% della propria macro-F1 e Xception il 44,7%, una differenza non significativa. Il pre-addestramento su ImageNet migliora quindi le prestazioni in dominio, ma non risulta che riduca il divario di generalizzazione, che sembra dipendere dalle differenze fra i due dataset più che dall'architettura.
 ",
   date: "4 Settembre, 2026",
 )
@@ -97,8 +97,9 @@ un numero enorme di immagini molto varie, la rende più robusta al cambio di
 dominio e riduce quindi quel calo? È l'ipotesi intuitiva, ma i risultati mostrano
 che non trova conferma.
 
-A queste si affiancano due verifiche minori, l'effetto di una fase iniziale di
-warm-up nel fine-tuning e quello del batch size, discusse insieme ai risultati.
+A queste si affiancano tre verifiche minori, l'effetto di una fase iniziale di
+warm-up nel fine-tuning, quello del batch size e quello del class weighting, discusse
+insieme ai risultati.
 
 = Stato dell'arte
 
@@ -248,7 +249,7 @@ Il primo ramo mantiene le immagini nel formato originale di FER-2013 e si limita
 
 All'insieme di addestramento viene applicata una serie di trasformazioni casuali, cioè il ribaltamento orizzontale, una rotazione fino a circa undici gradi e uno zoom e una traslazione fino al dieci per cento. Le trasformazioni vengono rigenerate a ogni epoca, quindi il modello non vede mai due volte esattamente la stessa immagine. Servono ad aumentare la varietà dei dati e soprattutto a rendere più difficile per la rete memorizzare le caratteristiche di acquisizione di FER-2013, che sono proprio il tipo di scorciatoia che si vuole evitare in un lavoro sulla generalizzazione. Gli insiemi di validazione e di test non vengono mai alterati.
 
-Dall'insieme di addestramento di FER-2013 è stato infine ricavato un insieme di validazione pari al dieci per cento del totale, ottenendo 25.839 immagini per l'addestramento e 2.870 per la validazione. La suddivisione avviene con lo stesso seme casuale in entrambi i casi, in modo che i due sottoinsiemi risultino disgiunti e nessuna immagine finisca in tutti e due. L'insieme di validazione ha un ruolo preciso, perché è l'unico su cui vengono
+Dall'insieme di addestramento di FER-2013 è stato infine ricavato un insieme di validazione pari al dieci per cento del totale, ottenendo 25.839 immagini per l'addestramento e 2.870 per la validazione. La suddivisione avviene con lo stesso seed in entrambi i casi, in modo che i due sottoinsiemi risultino disgiunti e nessuna immagine finisca in tutti e due. L'insieme di validazione ha un ruolo preciso, perché è l'unico su cui vengono
 prese decisioni durante l'addestramento. È lì che viene deciso quando fermarsi,
 quale versione del modello conservare e, fra tutte le configurazioni provate,
 quale venga scelta come modello finale. Il test set di FER-2013 e l'intero FANE non intervengono mai in questa fase e vengono usati soltanto alla fine, a modello ormai definito. Questa separazione è ciò che garantisce che i valori riportati nei risultati siano stime non distorte, perché nessuna scelta è stata fatta guardando i dati su cui il modello viene poi giudicato.
@@ -965,8 +966,9 @@ immagini di FANE risultano quindi difficili per entrambi, indipendentemente da c
 sono stati costruiti.
 
 Il calo verso FANE non colpisce però tutte le classi nella stessa misura. Happy e
-neutral perdono circa il trenta per cento del proprio valore, fear e sad poco meno
-della metà, surprise poco più della metà e disgust circa tre quarti. Andare bene in
+neutral perdono circa il trenta per cento del proprio valore, angry intorno al
+quaranta, fear e sad poco meno della metà, surprise poco più della metà e disgust
+circa tre quarti. Andare bene in
 dominio non protegge una classe, perché surprise è la seconda migliore su FER-2013
 ed è fra quelle che perdono di più.
 
@@ -1192,28 +1194,31 @@ metrica pesata sulla composizione.
 
 I risultati vanno letti tenendo conto di alcuni limiti.
 
-*Un solo addestramento per configurazione*. Ogni modello è stato addestrato una
-volta sola, con il seed fissato a 42, quindi la variabilità dovuta
-all'inizializzazione e all'ordine dei dati non è stata stimata. Gli intervalli di
-confidenza riportati coprono soltanto il campionamento dei test set e sono perciò
-ottimistici. Il rilievo pesa poco sul divario di generalizzazione, che vale oltre
-venticinque punti, ma pesa molto sul confronto fra i due divari, dove la
-differenza in gioco è di 1,74 punti contro un intervallo di ±1,93.
+*Pochi seed per configurazione*. Cinque configurazioni sono state addestrate tre
+volte e le altre tre una volta sola. Con tre seed gli intervalli di confidenza
+restano larghi, quindi differenze di pochi punti non si possono né confermare né
+escludere. Il problema riguarda soprattutto il vantaggio di Xception su FANE e il
+confronto fra i due divari, dove la differenza di 3,74 punti ha un intervallo di
+±4,39. Gli intervalli non tengono poi conto del numero di confronti fatti, e quelli
+che escludono lo zero di poco vanno letti con prudenza. Anche lo scongelamento del
+solo ultimo blocco deriva da una sola run, ma i tredici punti che lo separano dalla
+rete intera su FER-2013 sono molti di più della variabilità osservata fra i seed.
 
-*Esplorazione parziale delle configurazioni*. Per Xception sono state provate due
-profondità di scongelamento, il 24,6 e il 99,5 per cento dei parametri, senza le
-vie di mezzo, quindi non si sa dove stia il punto migliore fra le due. Il
-fine-tuning completo ha inoltre usato lo stesso tasso di apprendimento di quello
-parziale, scelta voluta per isolare una sola variabile ma non ottimale, dato che
-per riaddestrare una rete intera si usa di norma un valore più basso. Il suo
-risultato è quindi semmai una sottostima. Il batch size, infine, è stato
-confrontato solo sulla CNN custom.
+*Esplorazione parziale delle configurazioni*. Per Xception sono state provate tre
+profondità di scongelamento, quindi si sa che il miglioramento continua fino alla
+rete intera ma non in quali livelli si concentri. Il fine-tuning completo ha inoltre
+usato lo stesso learning rate di quello parziale, una scelta voluta per isolare una
+sola variabile. Per riaddestrare una rete intera si usa però di norma un valore più
+basso, quindi il suo risultato potrebbe essere una sottostima. Il batch size è stato
+confrontato solo sulla CNN custom, e il class weighting è stato provato con un solo
+schema di pesi.
 
 *Etichette di FANE non verificate*. L'ispezione visiva ha fatto emergere alcune
 etichette discutibili, ma non è stata condotta alcuna verifica sistematica. Non è
 quindi possibile stabilire quanta parte del calo dipenda dal domain shift e quanta
-dal rumore nelle annotazioni. È il limite che pesa di più sul risultato
-principale, che poggia per giunta su una sola coppia di dataset.
+dal rumore nelle annotazioni, e lo stesso vale per gli errori che i due modelli hanno
+in comune. È il limite che pesa di più sul risultato principale, che poggia per
+giunta su una sola coppia di dataset.
 
 = Conclusioni e sviluppi futuri
 
@@ -1225,75 +1230,65 @@ risposta.
 
 Alla prima, se una rete addestrata da zero possa competere con il transfer
 learning, la risposta è che dipende da come il transfer learning viene fatto. La
-CNN custom raggiunge il 61,12 per cento di accuracy sul test set di FER-2013 e
-batte di otto punti la versione di Xception con il solo ultimo blocco
-scongelato, ma resta sotto di 4,74 punti alla versione con la rete interamente
-riaddestrata, che arriva al 65,85 per cento. Il vantaggio del fine-tuning
-completo si conserva anche fuori dominio, con 37,62 contro 34,62 per cento. Una
-rete piccola e progettata sul problema è quindi competitiva, ma non batte un
-modello grande usato bene.
+CNN custom raggiunge in media il 61,13 per cento di accuracy su FER-2013. Batte di
+otto punti Xception con il solo ultimo blocco scongelato, è alla pari con la versione
+scongelata a metà e resta sotto di 4,92 punti (±2,49) a quella interamente
+riaddestrata. Su FANE quest'ultimo vantaggio scende a 1,18 punti (±4,55) e non è più
+dimostrabile. Una rete piccola e progettata sul problema è quindi competitiva, anche
+se in dominio non batte un modello grande usato bene.
 
-Alla seconda domanda, quanto convenga riaddestrare, la risposta è netta ed è il
-risultato più utile del lavoro. Passando dal 24,6 al 99,5 per cento dei parametri
-addestrabili l'accuracy su FER-2013 sale di tredici punti e la macro-F1 da 0,4697
-a 0,6210, a parità di architettura, pesi iniziali e tasso di apprendimento. Il
-timore di rovinare i pesi pre-addestrati riaddestrandoli su un dataset piccolo
-non ha trovato riscontro, mentre l'ha trovato il problema opposto, cioè che
-congelarne troppi impedisce al modello di adattarsi. La fase di warm-up, provata
-per proteggere i pesi pre-addestrati dai gradienti della testa casuale, non ha
-invece prodotto alcuna differenza misurabile.
+Alla seconda, quanto convenga riaddestrare, la risposta è netta ed è il risultato
+più utile del lavoro. Conviene riaddestrare tutto. Passando dall'ultimo blocco alla
+rete intera l'accuracy su FER-2013 sale di tredici punti e la macro-F1 da 0,470 a
+0,620. Con metà della rete si ottengono circa due terzi del guadagno in macro-F1 su
+FER-2013, ma poco più di un quarto su FANE, dove serve riaddestrare anche i livelli
+iniziali. Il timore di rovinare i pesi pre-addestrati su un dataset piccolo non ha
+trovato riscontro. È emerso invece il problema opposto, cioè che congelarne troppi
+impedisce al modello di adattarsi. La fase di warm-up, provata per proteggere quei
+pesi, non ha prodotto differenze apprezzabili.
 
-Alla terza domanda, quanto si perda cambiando dataset, la risposta è che si perde
-moltissimo. La CNN custom scende di 26,50 punti percentuali di accuracy e
-Xception di 28,23, e in macro-F1 entrambi lasciano per strada oltre il quaranta
-per cento del proprio valore. Sono numeri che ridimensionano parecchio la fiducia
-che si può riporre in un'accuracy riportata su un singolo dataset, e vanno letti
-tenendo presente che una parte non quantificata di questo calo potrebbe dipendere
-dal rumore nelle etichette di FANE piuttosto che dal domain shift.
+Alla terza, quanto si perda cambiando dataset, la risposta è che si perde
+moltissimo. La CNN custom scende di 24,44 punti di accuracy e Xception di 28,18, e in
+macro-F1 lasciano per strada il 39,7 e il 44,7 per cento del proprio valore. Sono
+numeri che ridimensionano parecchio la fiducia che si può riporre in un'accuracy
+misurata su un solo dataset. Una parte non quantificata del calo potrebbe però
+dipendere dal rumore nelle etichette di FANE e non dal domain shift.
 
-Alla quarta domanda, se il pre-addestramento su ImageNet renda il modello più
-robusto al cambio di dominio, la risposta è negativa. La differenza fra i due
-divari di accuracy vale 1,74 punti con un intervallo di confidenza di ±1,93,
-quindi non distinguibile da zero, e in termini relativi Xception perde il 45,4 per
-cento della propria macro-F1 contro il 43,5 dell'altro modello, risultando semmai
-il meno robusto dei due. Il pre-addestramento alza il livello assoluto su entrambi
-i dataset senza ridurre la frazione che si perde attraversando il cambio di
-dominio. Il calo sembra quindi dipendere dalle differenze fra i due dataset più
-che dall'architettura o dal modo in cui i pesi sono stati inizializzati, e il
-fatto che i due modelli sbaglino sulle stesse classi, con una correlazione di
-0,989 fra i rispettivi recall su FANE, lo conferma.
+Alla quarta, se il pre-addestramento su ImageNet renda il modello più robusto al
+cambio di dominio, la risposta è che nulla nei risultati lo fa pensare. La differenza
+fra i due divari di accuracy è a sfavore di Xception, anche se non distinguibile dal
+caso (3,74 punti, ±4,39), e la versione scongelata a metà perde più della CNN custom.
+Il pre-addestramento alza quindi il livello in dominio senza ridurre ciò che si perde
+fuori. Il calo sembra dipendere dalle differenze fra i due dataset più che
+dall'architettura o dai pesi di partenza. Lo suggerisce anche il fatto che i due
+modelli sbaglino in gran parte sulle stesse immagini.
 
-A queste risposte se ne aggiunge una quinta, non prevista in partenza. Per tutta
-la durata dell'addestramento lo scarto fra training e validation della CNN custom
-è rimasto negativo, quindi la diagnostica abituale dell'overfitting non segnalava
-alcun problema, eppure il modello si stava specializzando sulle caratteristiche di
-FER-2013 al punto da perdere ventisei punti su un dataset diverso. Il controllo
-fra training e validation non basta a rilevare questo tipo di sovradattamento,
-perché i due insiemi condividono le stesse caratteristiche di acquisizione, e
-serve un secondo dataset raccolto in modo indipendente.
+A queste risposte se ne aggiungono due non previste in partenza. La prima riguarda
+l'overfitting. Lo scarto fra training e validation della CNN custom è rimasto vicino
+allo zero, quindi la diagnostica abituale non segnalava alcun problema, eppure il
+modello perde oltre ventiquattro punti su un dataset diverso. Training e validation
+condividono le stesse caratteristiche di acquisizione, e per accorgersene serve un
+secondo dataset raccolto in modo indipendente.
 
-Gli sviluppi possibili si dividono in due gruppi. Il primo comprende gli
-interventi che consoliderebbero i risultati senza cambiare impostazione.
-Ripetere ogni addestramento con seed diversi permetterebbe di affiancare a ogni
-valore una stima della variabilità, cosa che renderebbe più solido soprattutto il
-confronto fra i due divari, dove la differenza in gioco è piccola. Provare le
-profondità intermedie di scongelamento, per esempio dal blocco dieci e dal blocco
-tredici, direbbe se il guadagno cresca con gradualità o se esista una soglia oltre
-la quale il modello si sblocca. Riaddestrare la rete intera con un tasso di
-apprendimento più basso verificherebbe infine se il fine-tuning completo possa
-fare ancora meglio, dato che qui ha usato lo stesso valore della versione
-parziale.
+La seconda riguarda le classi rare. Il class weighting migliora molto il recall di
+disgust su FER-2013 ma quasi per nulla su FANE. La rarità della classe non basta
+quindi a spiegare il crollo, e correggere i pesi non sostituisce immagini più varie.
 
-Il secondo gruppo comprende le direzioni che estenderebbero il lavoro. La più
-immediata è il class weighting, che permetterebbe di misurare quanto del crollo su
-disgust dipenda dal prior appreso e quanto dalla reale difficoltà della classe.
-Una seconda riguarda la risoluzione, perché resta da capire se il tetto intorno al
-valore degli annotatori umani dipenda dai 48 per 48 pixel di FER-2013 o dal
-problema in sé, e basterebbe ripetere il confronto su un dataset a risoluzione
-maggiore. Un terzo filone consiste nell'addestrare su una combinazione dei due
-dataset invece che su uno solo, per verificare se l'esposizione a immagini
-eterogenee durante il training riduca il divario. La direzione più ambiziosa resta
-l'applicazione di tecniche di domain adaptation, che affrontano il problema in
-modo esplicito cercando di allineare le rappresentazioni apprese sui due domini, e
-che alla luce di questi risultati sembrano più promettenti del semplice ricorso a
-un modello pre-addestrato.
+Gli sviluppi possibili si dividono in due gruppi. Il primo comprende gli interventi
+che consoliderebbero i risultati senza cambiare impostazione. Un numero maggiore di
+seed restringerebbe gli intervalli, cosa che renderebbe più solido soprattutto il
+confronto fra i due divari. Riaddestrare i soli livelli iniziali, tenendo fermi gli
+altri, direbbe se il guadagno su FANE venga davvero da lì. Un learning rate più basso
+mostrerebbe se il fine-tuning completo possa fare ancora meglio. Controllare a mano un
+campione delle etichette di FANE permetterebbe infine di stimare quanta parte del calo
+dipenda dal rumore.
+
+Il secondo gruppo comprende le direzioni che estenderebbero il lavoro. Una riguarda
+la risoluzione, perché resta da capire se il tetto intorno al valore degli annotatori
+umani dipenda dai 48 per 48 pixel di FER-2013 o dal problema in sé. Un'altra consiste
+nell'addestrare su una combinazione di dataset diversi invece che su uno solo, per
+verificare se immagini più eterogenee riducano il divario e aiutino le classi rare. La
+direzione più ambiziosa resta la domain adaptation, che affronta il problema in modo
+esplicito cercando di allineare le rappresentazioni apprese sui due domini. Alla luce
+di questi risultati sembra più promettente del semplice ricorso a un modello
+pre-addestrato.
