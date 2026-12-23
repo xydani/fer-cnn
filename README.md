@@ -103,7 +103,9 @@ FER-2013 test and FANE.
 | `custom_cnn_weighted_bs64` | Custom CNN | 64 | — | as `custom_cnn_bs64`, class-weighted loss |
 | `xception_full_weighted_bs32` | Xception | 32 | 5 epochs | as `xception_full_bs32`, class-weighted loss |
 
-Each pair isolates one variable, so every comparison has a single possible cause.
+Each comparison isolates one variable, so it has a single possible cause. The
+five configurations in the results table below were repeated with seeds 43 and 44
+on the same train/validation split.
 
 ## Usage
 
@@ -120,24 +122,31 @@ python src/plot_results.py --runs custom_cnn xception
 
 Every artifact of a run is keyed by its `--run_name`, so configurations that
 differ only in batch size or fine-tuning depth never overwrite each other.
+`--fine_tune_from` sets the unfreezing depth of Xception, `--class_weight`
+weights the training loss by inverse class frequency and `--seed` repeats a run.
 
-Training on CPU is slow. The whole study was run on a Colab GPU through
-`notebooks/run_experiments.ipynb`, which clones this repository, downloads both
-datasets from Kaggle and archives the output to Google Drive in a copy of this
-folder structure.
+Training on CPU is slow. `notebooks/run_experiments.ipynb` runs the eight
+configurations on a Colab GPU. It clones this repository, downloads both datasets
+from Kaggle and archives the output to Google Drive in a copy of this folder
+structure. The first five runs were trained that way, the other three and the
+repeated seeds on Kaggle with the same scripts and the same GPU model.
 
 ## Results
 
-Best run of each architecture, selected on validation loss alone.
+Mean and standard deviation over three seeds. The other three configurations
+were trained once and are in `results/metrics/all_runs.csv`.
 
 | Model | Accuracy FER-2013 | Macro-F1 | Accuracy FANE | Macro-F1 |
 |---|---|---|---|---|
-| Custom CNN | 61.12% | 0.5203 | 34.62% | 0.2941 |
-| Xception, full fine-tuning | 65.85% | 0.6210 | 37.62% | 0.3393 |
+| Custom CNN | 61.13 ± 1.04% | 0.528 ± 0.026 | 36.69 ± 1.91% | 0.318 ± 0.024 |
+| Custom CNN, class weights | 57.19 ± 1.54% | 0.505 ± 0.031 | 33.29 ± 1.75% | 0.286 ± 0.026 |
+| Xception, half unfrozen | 61.74 ± 0.81% | 0.574 ± 0.021 | 32.46 ± 1.76% | 0.274 ± 0.025 |
+| Xception, full fine-tuning | 66.05 ± 0.17% | 0.620 ± 0.016 | 37.87 ± 0.35% | 0.343 ± 0.010 |
+| Xception, full fine-tuning, class weights | 65.29 ± 0.51% | 0.641 ± 0.006 | 39.08 ± 1.23% | 0.360 ± 0.011 |
 
-Both models lose more than 25 accuracy points crossing to FANE, and the
-difference between the two drops is not statistically significant. Pretraining
-on ImageNet raises the absolute level on both datasets without reducing the
-fraction lost to domain shift.
+Full fine-tuning beats the custom CNN by 4.92 accuracy points on FER-2013
+(95% CI ±2.49), while its lead on FANE is not statistically significant
+(1.18 ± 4.55). Every configuration loses more than 20 accuracy points crossing
+to FANE, and pretraining on ImageNet does not measurably reduce that loss.
 
 Full details in the report under `docs/`.
