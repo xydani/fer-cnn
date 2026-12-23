@@ -1022,77 +1022,88 @@ risultati molto migliori.
 
 Il risultato più netto del lavoro è che il transfer learning vince o perde a
 seconda di quanta rete si lascia libera di adattarsi. Con il solo ultimo blocco
-convolutivo scongelato, cioè il 24,6 per cento dei parametri, Xception si ferma
-al 52,80 per cento di accuracy e resta otto punti sotto la rete addestrata da
-zero. Scongelando l'intera rete arriva al 65,85 e la supera di quasi cinque
-punti. La stessa architettura, gli stessi pesi di partenza e lo stesso tasso di
-apprendimento producono il modello peggiore o il migliore a seconda di questa
-sola scelta.
+scongelato Xception si ferma al 52,80 per cento di accuracy su FER-2013 e resta
+otto punti sotto la rete addestrata da zero. Con metà della rete la raggiunge, e
+solo con la rete intera la supera, di quasi cinque punti. L'architettura, i pesi di
+partenza e il learning rate sono sempre gli stessi, quindi a decidere è questa sola
+scelta.
 
-Nella metodologia l'argomento a favore dello scongelamento parziale era il
-rapporto fra parametri e dati, cioè il timore di rovinare pesi appresi su oltre
-un milione di immagini riaddestrandoli su 25.839. I risultati lo smentiscono.
-Riaddestrare tutto non ha distrutto le caratteristiche pre-addestrate, le ha rese
-utilizzabili.
+Nella metodologia l'argomento a favore dello scongelamento parziale era il timore di
+rovinare pesi appresi su oltre un milione di immagini riaddestrandoli su 25.839. I
+risultati lo smentiscono. Riaddestrare tutto non ha distrutto le caratteristiche
+pre-addestrate, le ha rese utilizzabili.
 
 La spiegazione più coerente con quanto osservato è che le caratteristiche di
 ImageNet siano semplicemente lontane dal compito. ImageNet contiene oggetti e
-scene, e ciò che serve a distinguere un cane da un'automobile non è ciò che serve
-a distinguere la paura dalla sorpresa, che dipende da differenze piccole e
-localizzate nella configurazione di occhi, sopracciglia e bocca. Se le
+scene, e ciò che serve a distinguere un cane da un'automobile non è ciò che serve a
+distinguere la paura dalla sorpresa. Quest'ultima distinzione dipende da differenze
+piccole e localizzate nella configurazione di occhi, sopracciglia e bocca. Se le
 caratteristiche sono distanti, congelarne tre quarti significa costringere il
-modello a costruire la decisione su una rappresentazione inadatta, e il quarto
-rimasto libero non basta a compensare.
+modello a decidere su una rappresentazione inadatta, e il quarto rimasto libero non
+basta a compensare.
 
-Questo non significa che il pre-addestramento sia inutile, anzi. Tutte le
-configurazioni di Xception partono da una accuracy di validazione intorno al 40
-per cento già alla prima epoca, contro il 24 della rete addestrata da zero, e lo
-scongelamento completo raggiunge il suo punto migliore all'undicesima epoca
-mentre la CNN custom ne impiega quarantasette. I pesi di ImageNet restano quindi
-un ottimo punto di partenza, purché siano liberi di muoversi.
+La configurazione intermedia mostra dove avviene il miglioramento. Su FER-2013 circa
+due terzi del guadagno in macro-F1 arrivano già riaddestrando la metà superiore, cioè
+i livelli che costruiscono le caratteristiche più specifiche. Su FANE la stessa metà
+porta poco più di un quarto del guadagno, e il resto arriva quando si riaddestrano
+anche i livelli iniziali. È il contrario di quanto ci si poteva aspettare, perché
+proprio i primi livelli dovrebbero essere abbastanza generali da poter restare come
+sono.
 
-Resta un fattore che nessuna delle configurazioni può aggirare, cioè la
-risoluzione. Le immagini di FER-2013 sono 48 per 48 pixel in scala di grigi,
-mentre Xception è stata addestrata su immagini a colori di lato 299. Per usarla
-abbiamo dovuto ingrandirle e replicarle sui tre canali, operazione che non
-aggiunge alcuna informazione. Buona parte della gerarchia convoluzionale è
-costruita per riconoscere dettagli fini di texture e colore che nelle nostre
-immagini non ci sono. È probabile che sia questo a spiegare perché il modello si
-fermi intorno al valore degli annotatori umani invece di avvicinarsi ai risultati
-migliori della letteratura, ma è un'ipotesi che questo lavoro non verifica.
+Una possibile spiegazione è che i livelli iniziali, se restano fermi, forniscano
+segnali poco adatti a volti piccoli e in scala di grigi. Quelli successivi
+imparerebbero allora a compensare con combinazioni che funzionano su FER-2013 ma non
+altrove. Resta un'ipotesi che questi esperimenti non verificano, anche perché il
+punto di partenza del confronto, cioè l'ultimo blocco, deriva da una sola run.
 
-== Il divario non dipende dall'architettura
+Questo non significa che il pre-addestramento sia inutile. Con la rete intera
+Xception parte da una accuracy di validazione intorno al 40 per cento già alla prima
+epoca, contro meno del 25 della CNN custom. Raggiunge poi il suo punto migliore fra
+l'undicesima e la dodicesima epoca, mentre la CNN custom ne impiega da 35 a 56 a
+seconda del seed. I pesi di ImageNet restano quindi un ottimo punto di partenza,
+purché siano liberi di muoversi.
+
+C'è infine un fattore che nessuna delle configurazioni può aggirare, cioè la
+risoluzione. Le immagini di FER-2013 sono 48 per 48 pixel in scala di grigi, mentre
+Xception è stata addestrata su immagini a colori di lato 299. Ingrandirle e
+replicarle sui tre canali non aggiunge alcuna informazione, e buona parte della rete
+è costruita per riconoscere dettagli di texture e colore che qui non ci sono. È
+probabile che sia questo a fermare il modello intorno al valore degli annotatori
+umani, ma anche questa è un'ipotesi che il lavoro non verifica.
+
+== Il pre-addestramento non riduce il divario
 
 Il risultato centrale riguarda però il comportamento dei due modelli quando cambia
-il dominio.
+il dominio. Se il pre-addestramento su ImageNet rendesse la rete più robusta,
+Xception dovrebbe perdere meno nel passaggio a FANE, perché ha imparato da immagini
+molto più varie di quelle di FER-2013. Non è quello che accade.
 
-Se il pre-addestramento su ImageNet conferisse una qualche robustezza al domain
-shift, ci si dovrebbe aspettare che Xception perda meno nel passaggio a FANE, dal
-momento che le sue caratteristiche sono state apprese su un insieme di immagini
-enormemente più vario di FER-2013. Non è quello che accade. In accuracy la rete
-addestrata da zero perde 26,50 punti e Xception 28,23, con una differenza di 1,74
-punti e un intervallo di confidenza di ±1,93 che include lo zero, quindi non
-distinguibile dal rumore.
+In accuracy la CNN custom perde 24,44 punti e Xception 28,18. In proporzione al
+valore di partenza la prima lascia il 39,7 per cento della macro-F1 e la seconda il
+44,7. In entrambi i casi l'intervallo sulla differenza include lo zero, quindi non si
+può dire che Xception sia meno robusta. È però improbabile che sia molto più robusta.
+Anche all'estremo più favorevole degli intervalli il suo vantaggio sarebbe inferiore
+a un punto di accuracy e di circa tre punti sulla quota di macro-F1 persa.
 
-Si potrebbe obiettare che il confronto in termini assoluti sfavorisca il modello
-che parte da più in alto, e che andrebbe misurato quanto ciascun modello perde in
-proporzione a quello che aveva. L'obiezione è ragionevole, ma il conto non cambia
-la conclusione. In macro-F1 la rete addestrata da zero perde il 43,5 per cento del
-proprio valore e Xception il 45,4 per cento, quindi con questa misura il modello
-pre-addestrato risulta semmai leggermente meno robusto. Con nessuna delle due
-letture il pre-addestramento si dimostra vantaggioso.
+La versione scongelata a metà rafforza questa lettura. Parte dagli stessi pesi di
+ImageNet e su FER-2013 ha un'accuracy molto simile a quella della CNN custom, ma nel
+passaggio a FANE perde 29,29 punti. Sono 4,85 punti in più della rete addestrata da
+zero, e in questo caso l'intervallo di ±3,74 non include lo zero.
 
-Il quadro complessivo è quindi che il pre-addestramento alza il livello assoluto
-su entrambi i dataset, ma la frazione che si perde attraversando il cambio di
-dominio resta la stessa. Sposta la curva verso l'alto senza renderla più piatta.
+Nel complesso il pre-addestramento alza le prestazioni in dominio, a patto di
+riaddestrare tutta la rete, mentre su FANE il vantaggio di 1,18 punti (±4,55) non è
+dimostrato. Da qui la tesi principale del lavoro. Il calo sembra dipendere più dalle
+differenze fra i due dataset che dall'architettura o dai pesi di partenza. Le cinque
+configurazioni ripetute perdono tutte fra il 39,7 e il 52,3 per cento della macro-F1.
+Il modo in cui si addestra può allargare il divario, ma nessuna delle scelte provate
+lo ha ridotto in modo dimostrabile.
 
-Da qui la tesi principale del lavoro. Il calo osservato non sembra una proprietà
-dell'architettura né dell'inizializzazione dei pesi, ma delle differenze fra i due
-dataset. I modelli non falliscono perché sono costruiti male, falliscono perché
-le regolarità che hanno appreso da FER-2013 non valgono in FANE, e questo accade
-indipendentemente da dove siano partiti. Che i due modelli sbaglino sulle stesse
-classi, con una correlazione di 0,989 fra i rispettivi recall su FANE, è la prova
-più diretta di questa lettura.
+Anche gli errori vanno in questa direzione. Nelle run con seed 42, quando la CNN
+custom sbaglia un'immagine di FANE sbaglia anche Xception nell'85 per cento dei casi,
+contro un tasso di errore complessivo del 62. Se due reti così diverse inciampano
+sugli stessi esempi, è probabile che la difficoltà stia nelle immagini e non nel modo
+in cui i modelli sono costruiti. Una parte di questi errori comuni potrebbe però
+venire da etichette sbagliate, un limite ripreso nella prossima sezione.
 
 == Overfitting di dominio
 
@@ -1100,85 +1111,82 @@ C'è un aspetto di questi risultati che merita attenzione particolare, perché
 riguarda il modo in cui l'overfitting viene normalmente diagnosticato.
 
 Il controllo abituale consiste nel confrontare le prestazioni sul training set con
-quelle sul validation set. Se il modello va molto meglio sui dati che ha già
-visto, si conclude che stia memorizzando invece di generalizzare. Applicando
-questo criterio alla CNN custom la risposta è netta, perché lo scarto fra training
-e validation è rimasto negativo per tutto l'addestramento, cioè la validation
-andava addirittura leggermente meglio. Secondo la diagnostica standard il modello
-non stava overfittando affatto.
+quelle sul validation set. Se il modello va molto meglio sui dati che ha già visto,
+si conclude che stia memorizzando invece di generalizzare. Nella CNN custom questo
+segnale manca, perché lo scarto fra i due oscilla intorno allo zero e in media resta
+sotto l'uno per cento con tutti e tre i seed.
 
-Eppure lo stesso modello perde ventisei punti di accuracy appena cambia dataset.
-Si stava quindi specializzando su qualcosa, e quel qualcosa non era il singolo
-esempio memorizzato ma le caratteristiche generali di FER-2013, cioè il tipo di
-ritaglio, la scala di grigi, l'illuminazione e il modo in cui le etichette sono
-state assegnate.
+Il dropout e l'augmentation abbassano le metriche di training, quindi una parte dello
+scarto potrebbe essere nascosta. Il test set di FER-2013 conferma però il quadro. Il
+modello non ha mai visto quelle immagini, eppure la sua accuracy differisce da quella
+di validazione di mezzo punto al massimo. Secondo la diagnostica standard non stava
+overfittando affatto.
 
-Il motivo per cui il controllo train contro validation non se ne accorge è
-semplice. I due insiemi provengono dalla stessa raccolta, quindi condividono
-esattamente quelle caratteristiche. Un modello che impara a sfruttarle ottiene
-buoni risultati su entrambi, e lo scarto fra i due resta piccolo proprio mentre il
-problema si sta creando.
+Lo stesso modello perde però oltre ventiquattro punti di accuracy appena cambia
+dataset. La lettura più naturale è che si fosse specializzato non sui singoli esempi
+ma sulle caratteristiche generali di FER-2013, cioè il tipo di ritaglio, la qualità
+delle immagini, l'illuminazione e il modo in cui le etichette sono state assegnate.
 
-La conseguenza pratica è che per rilevare questo tipo di sovradattamento il solo
-split fra training e validation non basta, e serve un secondo dataset raccolto in
-modo indipendente. È esattamente il ruolo che FANE ha avuto in questo lavoro, e la
-sua utilità principale non è stata tanto fornire un numero aggiuntivo quanto
-rendere visibile un problema che altrimenti sarebbe passato inosservato.
+Il motivo per cui il controllo train contro validation non se ne accorge è semplice.
+I due insiemi provengono dalla stessa raccolta, quindi condividono esattamente quelle
+caratteristiche. Un modello che impara a sfruttarle ottiene buoni risultati su
+entrambi, e lo scarto fra i due resta piccolo proprio mentre il problema si sta
+creando.
 
-== Sbilanciamento e priori
+La conseguenza pratica è che per rilevare questo tipo di overfitting il solo split
+fra training e validation non basta, e serve un secondo dataset raccolto in modo
+indipendente. È esattamente il ruolo che FANE ha avuto in questo lavoro, dove ha reso
+visibile un problema che altrimenti sarebbe passato inosservato.
 
-L'analisi per classe mostra un fenomeno che collega i risultati alla composizione
-dei dataset descritta nell'analisi esplorativa.
+== Sbilanciamento e classi rare
 
-Il caso più chiaro è disgust. Su FANE la CNN custom ha un recall di 0,021 e
-Xception di 0,078, quindi riconoscono rispettivamente il due e l'otto per cento
-delle immagini di quella classe. La precision resta però alta, 0,592 e 0,507. Le
-due cose insieme dicono una cosa precisa, cioè che i modelli quasi non predicono
-mai disgust, ma quando lo fanno hanno spesso ragione. Il problema non è che non
-sappiano riconoscere il disgusto, è che non se lo aspettano.
+L'analisi per classe permette di capire quanto del crollo dipenda dalla composizione
+dei due dataset. Il caso più chiaro è disgust, la classe più rara di FER-2013.
 
-La spiegazione sta nel prior appreso durante il training. In FER-2013 disgust
-rappresenta l'1,5 per cento delle immagini ed è la classe di gran lunga più rara.
-Un classificatore addestrato su quella distribuzione impara due cose insieme, cioè
-come è fatta l'espressione di disgusto e quanto è raro incontrarla, e usa entrambe
-quando deve decidere. La seconda informazione è però legata al dataset di
-provenienza e non si trasferisce, tanto che in FANE la stessa classe vale il 9,6
-per cento, oltre sei volte tanto.
+In dominio la rarità conta molto. Un classificatore addestrato su FER-2013 impara
+insieme come è fatta l'espressione di disgusto e quanto è raro incontrarla, e usa
+entrambe le informazioni quando deve decidere. Basta infatti pesare di più la classe
+nella loss perché il recall salga da 0,099 a 0,330 per la CNN custom e da 0,399 a
+0,646 per Xception. Una parte degli errori nasceva quindi dal fatto che i modelli non
+si aspettavano quella classe.
 
-Un dettaglio rende il fenomeno ancora più evidente. Il fine-tuning completo su
-FER-2013 impara disgust molto meglio della rete addestrata da zero, con una F1 di
-0,500 contro 0,169 e un recall di 0,414 contro 0,099. Il problema della classe
-rara in dominio è quindi in buona parte risolto. Su FANE però le due F1 diventano
-0,135 e 0,041, e la classe resta inutilizzabile per entrambi. Imparare bene una
-classe rara non basta, perché a non trasferirsi non è la conoscenza
-dell'espressione ma l'aspettativa su quanto sia frequente.
+Su FANE la stessa spiegazione non basta. Con i pesi Xception predice disgust su
+FER-2013 con la stessa frequenza con cui la classe compare davvero, cioè nell'1,5 per
+cento dei casi. Su FANE si ferma invece all'1,4 per cento, esattamente come senza
+pesi, anche se lì la classe vale il 9,6 per cento. Per la CNN custom qualcosa si
+muove, ma il recall su FANE arriva appena a 0,059.
 
-La differenza di composizione fra i due dataset non è quindi soltanto un problema
-di misura, che si risolve scegliendo la macro-F1. È anche un problema di modello,
-perché il classificatore assorbe le proporzioni del training set e se le porta
-dietro quando cambia dominio.
+A non trasferirsi è quindi soprattutto l'aspetto dell'espressione. Le immagini di
+disgust viste in addestramento sono poche centinaia e vengono tutte dalla stessa
+raccolta, e pesarle di più non aggiunge varietà. È probabile che i modelli ne
+ricavino un'idea di disgusto troppo legata a FER-2013. Quando la riconoscono in FANE
+hanno ragione circa una volta su due, ma la maggior parte delle immagini non le
+somiglia abbastanza e finisce in altre classi, soprattutto in angry.
+
+Il class weighting corregge quindi una parte del problema dentro il dataset di
+origine, ma non fuori. Per portare una classe rara in un altro dominio sembrano
+servire immagini più varie, non soltanto un peso maggiore.
 
 == Cosa dicono le tre metriche
 
-Riportare accuracy, macro-F1 e F1 pesata affiancate non è una ridondanza, perché
-la distanza fra le ultime due è a sua volta informativa.
+Riportare accuracy, macro-F1 e F1 pesata affiancate non è una ridondanza, perché la
+distanza fra le ultime due è a sua volta informativa.
 
-La F1 pesata tiene conto di quanto ciascuna classe sia frequente nel dataset su
-cui si valuta, mentre la macro-F1 le tratta tutte allo stesso modo. Quando la
-pesata è molto più alta della macro significa che il modello va bene sulle classi
-frequenti e male su quelle rare, cioè che sta appoggiandosi alla distribuzione più
-che all'espressione. Su FER-2013 la CNN custom ha 0,5930 di pesata contro 0,5203 di
-macro, una distanza di sette punti. Per il fine-tuning completo la stessa distanza
-si dimezza, 0,6556 contro 0,6210. Il modello pre-addestrato è quindi non solo più
-accurato ma anche più equilibrato fra le classi.
+La F1 pesata tiene conto di quanto ciascuna classe sia frequente nel dataset su cui
+si valuta, mentre la macro-F1 le tratta tutte allo stesso modo. Quando la pesata è
+molto più alta della macro significa che il modello va bene sulle classi frequenti e
+male su quelle rare. Su FER-2013 la CNN custom ha 0,602 di pesata contro 0,528 di
+macro, una distanza di sette punti. Per il fine-tuning completo la distanza si
+dimezza, 0,657 contro 0,620, e con il class weighting scende a poco più di un punto,
+0,655 contro 0,641. Il modello pre-addestrato è quindi non solo più accurato ma anche
+più equilibrato fra le classi, e i pesi accentuano questo equilibrio.
 
-Su FANE il rapporto si rovescia e la pesata scende sotto la macro per entrambi i
-modelli, 0,2883 contro 0,2941 e 0,3355 contro 0,3393. Il motivo è che in FANE le
-classi più frequenti sono fear e sad, che sono proprio quelle su cui i modelli
-vanno peggio. La stessa metrica che in dominio premiava i modelli, fuori dominio
-li penalizza, e questo mostra concretamente perché il divario vada misurato in
-macro-F1 e non con una metrica pesata sulla composizione.
-
+Su FANE la distanza scompare per entrambi i modelli, con 0,316 contro 0,318 per la
+CNN custom e 0,343 in entrambi i casi per Xception. Il motivo è che in FANE le classi
+più frequenti sono fear e sad, che sono fra quelle su cui i modelli vanno peggio. La
+stessa metrica che in dominio premiava i modelli, fuori dominio smette di farlo, e
+questo mostra concretamente perché il divario vada misurato in macro-F1 e non con una
+metrica pesata sulla composizione.
 
 = Limiti
 
