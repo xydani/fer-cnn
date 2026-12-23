@@ -280,7 +280,7 @@ def plot_strategy_curves(runs):
 
 def plot_class_weight_effect(per_class):
     models = list(dict.fromkeys(per_class["model"]))
-    fig, axes = plt.subplots(len(models), 2, figsize=(14, 4.2 * len(models)), dpi=150,
+    fig, axes = plt.subplots(len(models), 2, figsize=(17, 4.2 * len(models)), dpi=150,
                              sharey=True, squeeze=False)
 
     for row, model in zip(axes, models):
