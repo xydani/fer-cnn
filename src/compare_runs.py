@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import RESULTS_DIR
+from config import CLASS_NAMES, RESULTS_DIR
 
 METRICS_DIR = RESULTS_DIR / "metrics"
 FIGURES_DIR = RESULTS_DIR / "figures"
@@ -20,6 +20,8 @@ DATASETS = ("fer2013", "fane")
 DATASET_COLOURS = {"fer2013": "#2a78d6", "fane": "#eb6834"}
 DATASET_LABELS = {"fer2013": "FER-2013 test", "fane": "FANE"}
 BATCH_COLOURS = {32: "#8b5cd6", 64: "#2f9e6f"}
+WEIGHTING_COLOURS = {"unweighted": "#1f4e9c", "weighted": "#d9598c"}
+MODEL_LABELS = {"custom_cnn": "Custom CNN", "xception": "Xception"}
 INK = "#0b0b0b"
 INK_MUTED = "#52514e"
 
@@ -71,6 +73,7 @@ def collect_runs():
             "batch_size": batch_size,
             "fine_tune_from": history.get("fine_tune_from", ""),
             "warmup_epochs": history.get("warmup_epochs", 0),
+            "class_weight": history.get("class_weight", False),
             "epochs_run": history.get("epochs_run", len(history["loss"])),
             "best_epoch": best + 1,
             "best_val_loss": history["val_loss"][best],
@@ -124,6 +127,40 @@ def build_batch_size_table(runs):
     return pd.DataFrame(rows)
 
 
+def pair_class_weight_runs(runs):
+    keys = ["model", "batch_size", "fine_tune_from", "warmup_epochs"]
+    return runs[~runs["class_weight"]].merge(
+        runs[runs["class_weight"]], on=keys, suffixes=("_unweighted", "_weighted"))
+
+
+def build_class_weight_table(pairs):
+    metrics = ["accuracy_fer2013", "macro_f1_fer2013", "accuracy_fane",
+               "macro_f1_fane", "accuracy_drop", "macro_f1_drop"]
+    table = pairs[["model"]].copy()
+    for metric in metrics:
+        table[f"{metric}_unweighted"] = pairs[f"{metric}_unweighted"]
+        table[f"{metric}_weighted"] = pairs[f"{metric}_weighted"]
+        table[f"{metric}_delta"] = pairs[f"{metric}_weighted"] - pairs[f"{metric}_unweighted"]
+    return table
+
+
+def build_class_weight_per_class(pairs):
+    rows = []
+    for _, pair in pairs.iterrows():
+        for dataset in DATASETS:
+            reports = {
+                label: _load_json(METRICS_DIR / f"{pair[f'run_{label}']}_{dataset}_report.json")
+                for label in WEIGHTING_COLOURS
+            }
+            for name in CLASS_NAMES:
+                row = {"model": pair["model"], "dataset": dataset, "class": name}
+                for metric in ("precision", "recall", "f1"):
+                    for label, report in reports.items():
+                        row[f"{metric}_{label}"] = report["per_class"][name][metric]
+                rows.append(row)
+    return pd.DataFrame(rows)
+
+
 def _bar_panel(ax, families, values, labels, colours, title, tick_labels=None):
     positions = np.arange(len(families))
     width = 0.38
@@ -169,7 +206,7 @@ def plot_batch_size_comparison(runs):
 
 
 def strategy_subset(runs):
-    xception = runs[runs["model"] == "xception"]
+    xception = runs[(runs["model"] == "xception") & ~runs["class_weight"]]
     if xception.empty:
         return None, None
     batch_size = xception.groupby("batch_size")["best_val_loss"].mean().idxmin()
@@ -241,6 +278,27 @@ def plot_strategy_curves(runs):
     plt.close(fig)
 
 
+def plot_class_weight_effect(per_class):
+    models = list(dict.fromkeys(per_class["model"]))
+    fig, axes = plt.subplots(len(models), 2, figsize=(14, 4.2 * len(models)), dpi=150,
+                             sharey=True, squeeze=False)
+
+    for row, model in zip(axes, models):
+        for ax, dataset in zip(row, DATASETS):
+            subset = per_class[(per_class["model"] == model) & (per_class["dataset"] == dataset)]
+            values = {label: list(subset[f"f1_{label}"]) for label in WEIGHTING_COLOURS}
+            _bar_panel(ax, CLASS_NAMES, values, list(WEIGHTING_COLOURS),
+                       list(WEIGHTING_COLOURS.values()),
+                       f"{MODEL_LABELS[model]} on {DATASET_LABELS[dataset]}")
+            ax.set_ylim(0, 1)
+        row[0].set_ylabel("F1")
+    axes[0][0].legend(frameon=False, fontsize=9, labelcolor=INK_MUTED)
+
+    fig.tight_layout()
+    fig.savefig(FIGURES_DIR / "class_weight_effect.png", bbox_inches="tight")
+    plt.close(fig)
+
+
 def main():
     FIGURES_DIR.mkdir(parents=True, exist_ok=True)
 
@@ -262,6 +320,17 @@ def main():
         batch_sizes.to_csv(METRICS_DIR / "batch_size_effect.csv", index=False)
         print()
         print(batch_sizes.to_string(index=False, float_format="%.4f"))
+
+    pairs = pair_class_weight_runs(runs)
+    if not pairs.empty:
+        class_weights = build_class_weight_table(pairs)
+        class_weights.to_csv(METRICS_DIR / "class_weight_effect.csv", index=False)
+        print()
+        print(class_weights.to_string(index=False, float_format="%.4f"))
+
+        per_class = build_class_weight_per_class(pairs)
+        per_class.to_csv(METRICS_DIR / "class_weight_per_class.csv", index=False)
+        plot_class_weight_effect(per_class)
 
     plot_batch_size_comparison(runs)
     plot_finetune_strategy(runs)

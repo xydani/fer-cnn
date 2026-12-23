@@ -89,7 +89,7 @@ fer-cnn/
 
 ## Experiments
 
-Five configurations are trained, all on FER-2013 and all evaluated on both
+Eight configurations are trained, all on FER-2013 and all evaluated on both
 FER-2013 test and FANE.
 
 | Run | Model | Batch | Warm-up | Retrained part |
@@ -98,7 +98,10 @@ FER-2013 test and FANE.
 | `custom_cnn_bs64` | Custom CNN | 64 | — | whole network, from scratch |
 | `xception_1phase_bs32` | Xception | 32 | no | from `block14` on (24.6%) |
 | `xception_2phase_bs32` | Xception | 32 | 5 epochs | from `block14` on (24.6%) |
+| `xception_half_bs32` | Xception | 32 | 5 epochs | from `block8` on (71.8%), half of the convolutional layers |
 | `xception_full_bs32` | Xception | 32 | 5 epochs | whole base (99.5%) |
+| `custom_cnn_weighted_bs64` | Custom CNN | 64 | — | as `custom_cnn_bs64`, class-weighted loss |
+| `xception_full_weighted_bs32` | Xception | 32 | 5 epochs | as `xception_full_bs32`, class-weighted loss |
 
 Each pair isolates one variable, so every comparison has a single possible cause.
 

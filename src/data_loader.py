@@ -115,6 +115,11 @@ def get_fer_datasets(model_type="custom_cnn", batch_size=BATCH_SIZE):
     return train_dataset, val_dataset, test_dataset
 
 
+def get_class_weights():
+    counts = [len(list((FER_DIR / "train" / name).iterdir())) for name in CLASS_NAMES]
+    return {i: sum(counts) / (len(counts) * count) for i, count in enumerate(counts)}
+
+
 def get_fane_test_dataset(model_type="custom_cnn"):
     color_mode, target_size = _get_target_config(model_type)
     normalize = _get_normalizer(model_type)

@@ -17,7 +17,7 @@ from config import (
 
 import tensorflow as tf
 
-from data_loader import get_fer_datasets
+from data_loader import get_class_weights, get_fer_datasets
 from models.custom_cnn import fer_resnet
 from models.xception_finetune import FINE_TUNE_FROM, build_finetuned_model, unfreeze_from
 from utils import count_parameters, set_seed
@@ -45,24 +45,27 @@ def compile_model(model, learning_rate):
     )
 
 
-def fit_one_phase(model, train_dataset, val_dataset, epochs, learning_rate, callbacks):
+def fit_one_phase(model, train_dataset, val_dataset, epochs, learning_rate, callbacks,
+                  class_weight=None):
     compile_model(model, learning_rate)
     history = model.fit(
         train_dataset,
         validation_data=val_dataset,
         epochs=epochs,
         callbacks=callbacks,
+        class_weight=class_weight,
         verbose=VERBOSE,
     )
     return history.history
 
 
 def fit_two_phase(model, train_dataset, val_dataset, epochs, warmup_epochs,
-                  fine_tune_from, callbacks):
+                  fine_tune_from, callbacks, class_weight=None):
     warmup = model.fit(
         train_dataset,
         validation_data=val_dataset,
         epochs=warmup_epochs,
+        class_weight=class_weight,
         verbose=VERBOSE,
     )
 
@@ -75,6 +78,7 @@ def fit_two_phase(model, train_dataset, val_dataset, epochs, warmup_epochs,
         epochs=epochs,
         initial_epoch=warmup_epochs,
         callbacks=callbacks,
+        class_weight=class_weight,
         verbose=VERBOSE,
     )
 
@@ -89,6 +93,7 @@ def main():
     parser.add_argument("--batch_size", type=int, default=BATCH_SIZE)
     parser.add_argument("--warmup_epochs", type=int, default=WARMUP_EPOCHS)
     parser.add_argument("--fine_tune_from", default=FINE_TUNE_FROM)
+    parser.add_argument("--class_weight", action="store_true")
     args = parser.parse_args()
 
     run_name = args.run_name or args.model
@@ -117,18 +122,20 @@ def main():
         raise SystemExit(
             f"--warmup_epochs ({warmup_epochs}) must be smaller than --epochs ({args.epochs})")
 
+    class_weight = get_class_weights() if args.class_weight else None
+
     if warmup_epochs > 0:
         model = build_finetuned_model(fine_tune_from=None)
         compile_model(model, LEARNING_RATE)
         history = fit_two_phase(
             model, train_dataset, val_dataset, args.epochs, warmup_epochs,
-            args.fine_tune_from, callbacks,
+            args.fine_tune_from, callbacks, class_weight,
         )
     else:
         model = build_model(args.model, fine_tune_from=args.fine_tune_from)
         history = fit_one_phase(
             model, train_dataset, val_dataset, args.epochs,
-            get_learning_rate(args.model), callbacks,
+            get_learning_rate(args.model), callbacks, class_weight,
         )
 
     total_params, trainable_params = count_parameters(model)
@@ -140,6 +147,7 @@ def main():
         "epochs_run": len(history["loss"]),
         "total_params": total_params,
         "trainable_params": trainable_params,
+        "class_weight": args.class_weight,
     })
     if args.model == "xception":
         history["fine_tune_from"] = args.fine_tune_from
