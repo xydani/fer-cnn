@@ -11,7 +11,7 @@ import numpy as np
 import pandas as pd
 
 sys.path.append(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
-from config import CLASS_NAMES, RESULTS_DIR
+from config import CLASS_NAMES, RESULTS_DIR, SEED
 
 METRICS_DIR = RESULTS_DIR / "metrics"
 FIGURES_DIR = RESULTS_DIR / "figures"
@@ -74,6 +74,7 @@ def collect_runs():
             "fine_tune_from": history.get("fine_tune_from", ""),
             "warmup_epochs": history.get("warmup_epochs", 0),
             "class_weight": history.get("class_weight", False),
+            "seed": history.get("seed", SEED),
             "epochs_run": history.get("epochs_run", len(history["loss"])),
             "best_epoch": best + 1,
             "best_val_loss": history["val_loss"][best],
@@ -158,6 +159,23 @@ def build_class_weight_per_class(pairs):
                     for label, report in reports.items():
                         row[f"{metric}_{label}"] = report["per_class"][name][metric]
                 rows.append(row)
+    return pd.DataFrame(rows)
+
+
+def build_seed_summary(runs):
+    keys = ["model", "batch_size", "fine_tune_from", "warmup_epochs", "class_weight"]
+    metrics = ["best_val_loss", "accuracy_fer2013", "macro_f1_fer2013", "accuracy_fane",
+               "macro_f1_fane", "accuracy_drop", "macro_f1_drop", "macro_f1_drop_pct"]
+    rows = []
+    for _, group in runs.groupby(keys, sort=False):
+        reference = group[group["seed"] == SEED]
+        if reference.empty or group["seed"].nunique() < 2:
+            continue
+        row = {"family": reference["family"].iloc[0], "seeds": group["seed"].nunique()}
+        for metric in metrics:
+            row[f"{metric}_mean"] = group[metric].mean()
+            row[f"{metric}_std"] = group[metric].std()
+        rows.append(row)
     return pd.DataFrame(rows)
 
 
@@ -308,6 +326,14 @@ def main():
             f"no evaluated run found in {METRICS_DIR}; run src/train.py and "
             f"src/evaluate.py first")
 
+    seeds = build_seed_summary(runs)
+    if not seeds.empty:
+        runs.to_csv(METRICS_DIR / "seed_runs.csv", index=False)
+        seeds.to_csv(METRICS_DIR / "seed_summary.csv", index=False)
+        print(seeds.to_string(index=False, float_format="%.4f"))
+        print()
+
+    runs = runs[runs["seed"] == SEED]
     runs.to_csv(METRICS_DIR / "all_runs.csv", index=False)
 
     summary = runs[["run", "batch_size", "trainable_pct", "epochs_run", "best_epoch",

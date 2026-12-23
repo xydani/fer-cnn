@@ -94,13 +94,14 @@ def main():
     parser.add_argument("--warmup_epochs", type=int, default=WARMUP_EPOCHS)
     parser.add_argument("--fine_tune_from", default=FINE_TUNE_FROM)
     parser.add_argument("--class_weight", action="store_true")
+    parser.add_argument("--seed", type=int, default=SEED)
     args = parser.parse_args()
 
     run_name = args.run_name or args.model
-    set_seed(SEED)
+    set_seed(args.seed)
 
     train_dataset, val_dataset, _ = get_fer_datasets(
-        model_type=args.model, batch_size=args.batch_size
+        model_type=args.model, batch_size=args.batch_size, seed=args.seed
     )
 
     MODELS_DIR.mkdir(parents=True, exist_ok=True)
@@ -148,6 +149,7 @@ def main():
         "total_params": total_params,
         "trainable_params": trainable_params,
         "class_weight": args.class_weight,
+        "seed": args.seed,
     })
     if args.model == "xception":
         history["fine_tune_from"] = args.fine_tune_from

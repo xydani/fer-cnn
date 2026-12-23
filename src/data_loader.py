@@ -39,22 +39,22 @@ def _finalize_eval_dataset(dataset, normalize, batch_size):
     )
 
 
-def _build_augmenter():
+def _build_augmenter(seed=SEED):
     return tf.keras.Sequential(
         [
-            layers.RandomFlip("horizontal", seed=SEED),
-            layers.RandomRotation(0.03, fill_mode="reflect", seed=SEED),
-            layers.RandomZoom(0.1, fill_mode="reflect", seed=SEED),
-            layers.RandomTranslation(0.1, 0.1, fill_mode="reflect", seed=SEED),
+            layers.RandomFlip("horizontal", seed=seed),
+            layers.RandomRotation(0.03, fill_mode="reflect", seed=seed),
+            layers.RandomZoom(0.1, fill_mode="reflect", seed=seed),
+            layers.RandomTranslation(0.1, 0.1, fill_mode="reflect", seed=seed),
         ],
         name="augmentation",
     )
 
 
-def get_fer_datasets(model_type="custom_cnn", batch_size=BATCH_SIZE):
+def get_fer_datasets(model_type="custom_cnn", batch_size=BATCH_SIZE, seed=SEED):
     color_mode, target_size = _get_target_config(model_type)
     normalize = _get_normalizer(model_type)
-    augment = _build_augmenter()
+    augment = _build_augmenter(seed)
 
     train_dir = FER_DIR / "train"
     test_dir = FER_DIR / "test"
@@ -103,7 +103,7 @@ def get_fer_datasets(model_type="custom_cnn", batch_size=BATCH_SIZE):
         _drop_undecodable(train_dataset)
         .map(normalize, num_parallel_calls=AUTOTUNE)
         .cache()
-        .shuffle(SHUFFLE_BUFFER, seed=SEED)
+        .shuffle(SHUFFLE_BUFFER, seed=seed)
         .batch(batch_size)
         .map(lambda x, y: (augment(x, training=True), y), num_parallel_calls=AUTOTUNE)
         .prefetch(AUTOTUNE)
